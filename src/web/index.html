@@ -1,0 +1,180 @@
+<!doctype html>
+<!-- The device serves every file itself, no external ones, so the page also works on the recovery
+     network where there is no internet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electronics fart</title>
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><h1>Electronics fart</h1></header>
+<nav class="tabs" aria-label="Sections">
+<button type="button" data-section="statusSection" aria-pressed="true">Status</button>
+<button type="button" data-section="fansSection" aria-pressed="false">Fans</button>
+<button type="button" data-section="connectionsSection" aria-pressed="false">Connections</button>
+<button type="button" data-section="firmwareSection" aria-pressed="false">Firmware</button>
+</nav>
+<main>
+<p id="loadMessage"></p>
+<div class="columns">
+<div class="column">
+
+<section id="statusSection" class="current">
+<h2>Status</h2>
+<table id="status"></table>
+</section>
+
+<section id="connectionsSection">
+<h2>Connections</h2>
+<div id="wifiSummary" class="summary" hidden>
+<span id="wifiSummaryText"></span>
+<button id="changeWifiButton" class="secondary" type="button">Change</button>
+</div>
+<div id="wifiFields">
+<div class="row">
+<div><label for="ssid">Home WiFi name</label><input id="ssid" maxlength="32"></div>
+<button id="findNetworksButton" class="secondary" type="button">Find networks</button>
+</div>
+<ul id="networks" class="found"></ul>
+<p id="networksMessage"></p>
+<label for="password">Home WiFi password</label>
+<div class="row secret">
+<input id="password" type="password" placeholder="leave empty to keep it">
+<button id="showPasswordButton" class="secondary" type="button" aria-label="Show home WiFi password" aria-pressed="false" aria-controls="password">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg>
+</button>
+</div>
+<label><input id="openNetwork" type="checkbox"> Open network, no password</label>
+<label><input id="staticIp" type="checkbox"> Static IP, for a network with no DHCP</label>
+<div id="staticIpFields" hidden>
+<div class="row">
+<div><label for="staticIpAddress">IP address</label><input id="staticIpAddress" inputmode="decimal" maxlength="15"></div>
+<div><label for="staticIpGateway">Gateway</label><input id="staticIpGateway" inputmode="decimal" maxlength="15"></div>
+</div>
+<div class="row">
+<div><label for="staticIpSubnet">Subnet mask</label><input id="staticIpSubnet" inputmode="decimal" maxlength="15"></div>
+<div><label for="staticIpDns">DNS server</label><input id="staticIpDns" inputmode="decimal" maxlength="15"></div>
+</div>
+</div>
+<label for="hostname">Device name (name.local)</label><input id="hostname" maxlength="32">
+<div class="actions">
+<button id="connectButton">Connect</button>
+<button id="closeWifiButton" class="secondary" type="button" aria-label="Close the WiFi form" hidden>Close</button>
+</div>
+</div>
+<p id="wifiMessage"></p>
+<h3>Printer</h3>
+<p id="printerOffNote" class="note">Connect the device to your WiFi first. Then the printer can be found here.</p>
+<div id="printerSummary" class="summary" hidden>
+<span id="printerSummaryText"></span>
+<button id="changePrinterButton" class="secondary" type="button">Change</button>
+</div>
+<div id="printerFields" hidden>
+<div class="row">
+<div><label for="host">Moonraker address</label><input id="host" maxlength="64"></div>
+<div><label for="port">Moonraker port</label><input id="port" type="number" min="1" max="65535"></div>
+<button id="findPrintersButton" class="secondary" type="button">Find printers</button>
+</div>
+<ul id="printers" class="found"></ul>
+<p id="printersMessage"></p>
+<p id="printerSensorsMessage"></p>
+<div class="actions">
+<button id="savePrinterButton">Save printer</button>
+<button id="closePrinterButton" class="secondary" type="button" aria-label="Close the printer form" hidden>Close</button>
+</div>
+</div>
+<p id="printerSavedMessage"></p>
+<h3>Recovery WiFi</h3>
+<p class="note">The device's own WiFi, opened when the home WiFi is lost. Keep its password: without it, nobody can join.</p>
+<div id="accessPointSummary" class="summary" hidden>
+<span id="accessPointSummaryText"></span>
+<button id="changeAccessPointButton" class="secondary" type="button" aria-controls="accessPointFields" aria-expanded="false">Change</button>
+</div>
+<div id="accessPointFields" hidden>
+<label for="accessPointSsid">Recovery WiFi name</label>
+<input id="accessPointSsid" maxlength="32" placeholder="electronics-fart-XXXX">
+<label for="accessPointPassword">Recovery WiFi password</label>
+<div class="row secret">
+<input id="accessPointPassword" type="password" maxlength="63" placeholder="leave empty to keep it">
+<button id="showAccessPointPasswordButton" class="secondary" type="button" aria-label="Show recovery WiFi password" aria-pressed="false" aria-controls="accessPointPassword">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg>
+</button>
+</div>
+<div class="actions">
+<button id="saveAccessPointButton">Save recovery WiFi</button>
+<button id="closeAccessPointButton" class="secondary" type="button" aria-label="Close the recovery WiFi form">Close</button>
+</div>
+</div>
+<p id="accessPointMessage" aria-live="polite"></p>
+</section>
+
+<section id="firmwareSection">
+<h2>Firmware</h2>
+<label for="firmwareFile">Firmware file (.bin)</label>
+<input id="firmwareFile" type="file" accept=".bin">
+<button id="firmwareButton">Upload</button>
+<p id="firmwareMessage"></p>
+<h3>Backup</h3>
+<p class="note">The file has every setting, both WiFi passwords too: keep it private. Restoring a file also restores those passwords.</p>
+<button id="downloadButton" class="secondary" type="button">Download settings</button>
+<label for="restoreFile">Settings file to restore</label>
+<input id="restoreFile" type="file" accept=".json,application/json">
+<button id="restoreButton" class="secondary" type="button">Upload settings</button>
+<p id="backupMessage"></p>
+</section>
+
+</div>
+<div class="column">
+
+<section id="fansSection">
+<h2>Fans</h2>
+<p class="note">Changes the running mode until the next power-on.</p>
+<div class="row">
+<div><label for="controlMode">Mode</label><select id="controlMode"></select></div>
+<div><label for="controlPercent">Manual speed (%)</label><input id="controlPercent" type="number" min="0" max="100"></div>
+</div>
+<button id="controlButton">Apply</button>
+<p id="controlMessage"></p>
+<h3>Saved settings</h3>
+<div class="row">
+<div><label for="mode">Mode at power-on</label><select id="mode"></select></div>
+<div><label for="manualPercent">Manual speed (%)</label><input id="manualPercent" type="number" min="0" max="100"></div>
+</div>
+<div class="row">
+<div><label for="heaterPercent">Heater mode speed (%)</label><input id="heaterPercent" type="number" min="0" max="100"></div>
+<div><label for="minimumPercent">Lowest running speed (%)</label><input id="minimumPercent" type="number" min="1" max="100"></div>
+</div>
+<p class="note">Auto mode: each sensor starts the fans at its start temperature and reaches full speed at its full temperature. The fastest sensor wins.</p>
+<table id="sensors"></table>
+<button id="addSensorButton" class="secondary" type="button">+ Add sensor</button>
+<button id="useSuggestedButton" class="secondary" type="button" disabled>Use suggested sensors</button>
+<p id="sensorsMessage"></p>
+<p class="note">Fans: all get the same speed. A fan change restarts the device.</p>
+<table id="fans"></table>
+<button id="addFanButton" class="secondary" type="button">+ Add fan</button>
+<button id="saveFansButton">Save fans</button>
+<p id="fansMessage"></p>
+</section>
+
+</div>
+</div>
+</main>
+
+<script src="/page.js"></script>
+<script src="/api.js"></script>
+<script src="/status.js"></script>
+<script src="/wifi.js"></script>
+<script src="/printer.js"></script>
+<script src="/recovery-wifi.js"></script>
+<script src="/sensors.js"></script>
+<script src="/fans.js"></script>
+<script src="/firmware.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

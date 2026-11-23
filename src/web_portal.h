@@ -1,0 +1,33 @@
+#pragma once
+
+#include <functional>
+#include <string>
+
+// The web page and the JSON API. It only moves bytes; main.cpp decides what they mean.
+
+struct ApiAnswer {
+  int statusCode;
+  std::string body;
+};
+
+struct PortalHooks {
+  std::function<std::string()> statusBody;
+  std::function<std::string()> settingsBody;
+  // The settings with the WiFi password, for the backup file.
+  std::function<std::string()> backupBody;
+  std::function<ApiAnswer(const std::string& requestBody)> changeSettings;
+  std::function<ApiAnswer(const std::string& requestBody)> control;
+  // Slow: holds the loop task for a few seconds.
+  std::function<ApiAnswer()> printers;
+  // Slow: two reads of the printer, so it holds the loop task for up to about 10 seconds, longer
+  // for a name that does not resolve (see readMoonraker()).
+  std::function<ApiAnswer(const std::string& host, const std::string& portText)> printerSensors;
+  // Slow: holds the loop task for about 4 seconds.
+  std::function<ApiAnswer()> wifiNetworks;
+  // Called once an uploaded firmware is written and set to boot. The answer goes out after it.
+  std::function<void()> firmwareInstalled;
+};
+
+void beginPortal(const PortalHooks& hooks);
+// Call on every loop pass.
+void servicePortal();

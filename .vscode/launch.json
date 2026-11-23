@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flash and monitor",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "pio run -e esp32c3 -t upload -t monitor",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "group": "device", "order": 1 }
+    },
+    {
+      "name": "Flash",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "pio run -e esp32c3 -t upload",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "group": "device", "order": 2 }
+    },
+    {
+      "name": "Serial monitor",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "pio device monitor -e esp32c3",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "group": "device", "order": 3 }
+    },
+    {
+      "name": "Unit tests",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "pio test -e native",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "group": "checks", "order": 1 }
+    },
+    {
+      "name": "Gate",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "bash scripts/check.sh",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "group": "checks", "order": 2 }
+    }
+  ]
+}
