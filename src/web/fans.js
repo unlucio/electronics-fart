@@ -1,6 +1,13 @@
-const MODES = ['off', 'manual', 'heater', 'auto'];
-// The pins the device accepts for a fan (kFanCapablePins in device_settings.h).
-const FAN_PINS = [0, 1, 3, 4, 5, 6, 7, 10];
+const MODES = ['off', 'manual', 'auto'];
+
+// The pins the device accepts for a fan, from /api/board: they differ from board to board.
+function fanPins() {
+  return JSON.parse(byId('fans').dataset.pins || '[]');
+}
+
+function keepFanPins(pins) {
+  byId('fans').dataset.pins = JSON.stringify(pins);
+}
 
 function fillModes(select) {
   for (const mode of MODES) select.add(new Option(mode, mode));
@@ -11,7 +18,7 @@ function pinSelect(selectedPin, label, allowNone) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', label);
   if (allowNone) select.add(new Option('(none)', ''));
-  for (const pin of FAN_PINS) select.add(new Option('GPIO' + pin, String(pin)));
+  for (const pin of fanPins()) select.add(new Option('GPIO' + pin, String(pin)));
   select.value = selectedPin === null || selectedPin === undefined ? '' : String(selectedPin);
   select.onchange = refreshAddFanButton;
   return select;
@@ -56,7 +63,7 @@ function pinsOfFan(fan) {
 // Undefined when every pin is taken: each fan needs a PWM pin of its own.
 function firstFreePin(fans) {
   const used = fans.flatMap(pinsOfFan);
-  for (const pin of FAN_PINS) {
+  for (const pin of fanPins()) {
     if (!used.includes(pin)) return pin;
   }
   return undefined;
@@ -82,9 +89,9 @@ function readFans() {
   return {
     cooling: {
       mode: byId('mode').value,
-      manual_percent: readNumber(byId('manualPercent'), 'Manual speed'),
-      heater_percent: readNumber(byId('heaterPercent'), 'Heater mode speed'),
-      minimum_running_percent: readNumber(byId('minimumPercent'), 'Lowest running speed'),
+      manual_percent: readNumber(byId('manualPercent'), 'Default Manual speed'),
+      auto_start_percent: readNumber(byId('autoStartPercent'), 'Auto Starts speed'),
+      hot_chamber: readHotChamber(),
       sensors: readSensors(),
     },
     fans: fanRowValues(),

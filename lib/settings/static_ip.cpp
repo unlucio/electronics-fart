@@ -1,6 +1,9 @@
 #include "static_ip.h"
 
+#include <bitset>
 #include <cstddef>
+
+#include "device_config.h"
 
 namespace {
 
@@ -8,12 +11,18 @@ constexpr size_t kMaxOctetDigits = 3;
 constexpr int kMaxOctet = 255;
 constexpr uint32_t kLoopbackOctet = 127;
 constexpr uint32_t kFirstMulticastOctet = 224;
-// The core's default soft AP subnet: the one of 192.168.4.1, mask 255.255.255.0.
-constexpr uint32_t kRecoveryNetwork = 0xC0A80400;
-constexpr uint32_t kRecoveryNetworkMask = 0xFFFFFF00;
-
 uint32_t asNumber(const Ipv4Address& address) {
   return (uint32_t{address[0]} << 24) | (uint32_t{address[1]} << 16) | (uint32_t{address[2]} << 8) | address[3];
+}
+
+Ipv4Address asAddress(uint32_t number) {
+  return {static_cast<uint8_t>(number >> 24), static_cast<uint8_t>(number >> 16), static_cast<uint8_t>(number >> 8),
+          static_cast<uint8_t>(number)};
+}
+
+// "192.0.2.0/24".
+std::string networkText(uint32_t ip, uint32_t mask) {
+  return ipv4Text(asAddress(ip & mask)) + "/" + std::to_string(std::bitset<32>(mask).count());
 }
 
 bool isDigit(char character) { return character >= '0' && character <= '9'; }
@@ -49,8 +58,13 @@ bool isHostOf(uint32_t address, uint32_t mask) {
 // The recovery network keeps its own subnet while the device also tries the home WiFi: a home
 // subnet that covers it would send replies for one network out of the other.
 bool overlapsRecoveryNetwork(uint32_t ip, uint32_t mask) {
-  const uint32_t widerMask = mask & kRecoveryNetworkMask;
-  return (ip & widerMask) == (kRecoveryNetwork & widerMask);
+  const uint32_t widerMask = mask & asNumber(kRecoverySubnet);
+  return (ip & widerMask) == (asNumber(kRecoveryIp) & widerMask);
+}
+
+std::string recoveryOverlapError() {
+  return "wifi static_ip subnet must not include " + networkText(asNumber(kRecoveryIp), asNumber(kRecoverySubnet)) +
+         ", the recovery network";
 }
 
 }  // namespace
@@ -87,7 +101,7 @@ std::string checkStaticIp(const StaticIp& staticIp) {
   const uint32_t ip = asNumber(staticIp.ip);
   if (!isUnicast(ip)) return "wifi static_ip ip must be a normal address, not 0.x, 127.x or 224 and up";
   if (!isHostOf(ip, mask)) return "wifi static_ip ip is the network or broadcast address of its subnet";
-  if (overlapsRecoveryNetwork(ip, mask)) return "wifi static_ip subnet must not include 192.168.4.x, the recovery network";
+  if (overlapsRecoveryNetwork(ip, mask)) return recoveryOverlapError();
   const uint32_t gateway = asNumber(staticIp.gateway);
   if ((gateway & mask) != (ip & mask)) return "wifi static_ip gateway must be in the same subnet as the ip";
   if (!isHostOf(gateway, mask)) return "wifi static_ip gateway is the network or broadcast address of its subnet";

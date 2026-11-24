@@ -1,15 +1,69 @@
-async function uploadFirmware() {
-  const file = byId('firmwareFile').files[0];
-  if (!file) return showMessage('firmwareMessage', 'Pick a firmware .bin file first.', true);
+const RESTART_WAIT_MS = 60000;
+const RESTART_POLL_MS = 2000;
+
+function showFirmwareMessage(text, isError) {
+  showMessage('firmwareMessage', text, isError);
+}
+
+function showUploadProgress(event) {
+  if (!event.lengthComputable) return;
+  showFirmwareMessage('Uploading ' + Math.round((event.loaded / event.total) * 100) + '%, do not power off...', false);
+}
+
+// fetch() cannot report upload progress. The answer becomes a Response so readAnswer() reads it.
+function sendFirmware(file) {
   const form = new FormData();
   form.append('firmware', file);
-  byId('firmwareButton').disabled = true;
-  showMessage('firmwareMessage', 'Uploading, do not power off...', false);
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.upload.onprogress = showUploadProgress;
+    request.onload = () => resolve(new Response(request.responseText, { status: request.status }));
+    request.onerror = () => reject(new Error('the connection dropped'));
+    request.open('POST', '/api/firmware');
+    request.send(form);
+  });
+}
+
+function pause(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+// Up for less time than has passed since the install: it restarted. A failed read is expected
+// while it is down, so it only means "not yet".
+async function restartedStatus(installedAt) {
   try {
-    await readAnswer(await fetch('/api/firmware', { method: 'POST', body: form }));
-    showMessage('firmwareMessage', 'Installed. The device restarts now.', false);
+    const status = await readAnswer(await fetch('/api/status', { signal: AbortSignal.timeout(RESTART_POLL_MS) }));
+    return status.uptime_s * 1000 < Date.now() - installedAt ? status : null;
   } catch (error) {
-    showMessage('firmwareMessage', 'Update failed: ' + error.message, true);
+    return null;
+  }
+}
+
+async function waitForRestart(installedAt) {
+  while (Date.now() - installedAt < RESTART_WAIT_MS) {
+    await pause(RESTART_POLL_MS);
+    const status = await restartedStatus(installedAt);
+    if (status) return status;
+  }
+  return null;
+}
+
+function showRestartResult(status) {
+  if (!status) return showFirmwareMessage('Installed, but the device is not back after a minute. Reload the page to check.', true);
+  showFirmwareMessage('Restart done, running firmware ' + status.firmware + '.', false);
+}
+
+async function uploadFirmware() {
+  const file = byId('firmwareFile').files[0];
+  if (!file) return showFirmwareMessage('Pick a firmware .bin file first.', true);
+  byId('firmwareButton').disabled = true;
+  showFirmwareMessage('Uploading 0%, do not power off...', false);
+  try {
+    await readAnswer(await sendFirmware(file));
+    showFirmwareMessage('Installed, restarting...', false);
+    showRestartResult(await waitForRestart(Date.now()));
+  } catch (error) {
+    showFirmwareMessage('Update failed: ' + error.message, true);
   } finally {
     byId('firmwareButton').disabled = false;
   }

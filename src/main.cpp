@@ -18,6 +18,7 @@
 #include "printer_link.h"
 #include "printer_finder.h"
 #include "printer_poller.h"
+#include "printer_templates.h"
 #include "sensor_suggestions.h"
 #include "settings_codec.h"
 #include "settings_store.h"
@@ -41,7 +42,7 @@ DeviceSettings settings;
 FanMode runningMode;
 int runningManualPercent;
 
-CoolingDecision lastDecision{100, CoolingReason::PrinterLost, {false}};
+CoolingDecision lastDecision{100, CoolingReason::PrinterLost, {false, false}};
 // One entry per fan started at power-on. A saved fan change applies after the restart.
 std::vector<std::optional<int>> fanRpm;
 std::vector<StallWatch> stallWatches;
@@ -49,9 +50,7 @@ std::vector<StallWatch> stallWatches;
 std::optional<uint32_t> restartAtMs;
 
 PrinterTarget printerTargetFrom(const DeviceSettings& source) {
-  PrinterTarget target{source.moonraker.host, source.moonraker.port, {}};
-  for (const WatchedSensor& sensor : source.cooling.watchedSensors) target.watchedSensorNames.push_back(sensor.objectName);
-  return target;
+  return {source.moonraker.host, source.moonraker.port, watchedObjectNames(source.cooling)};
 }
 
 CoolingSettings runningCoolingSettings() {
@@ -75,7 +74,7 @@ void readFans(uint32_t nowMs, uint32_t elapsedMs) {
 
 // Call with stateLock held.
 void decideAndDrive(const PrinterSnapshot& printer, uint32_t nowMs) {
-  const PrinterReading reading{isPrinterLinkFresh(printer.history, nowMs), !printer.activeHeaterNames.empty(),
+  const PrinterReading reading{isPrinterLinkFresh(printer.history, nowMs), printer.activeHeaterNames,
                                printer.sensors};
   lastDecision = decideCooling(runningCoolingSettings(), reading, lastDecision.memory);
   setFansDutyPercent(lastDecision.dutyPercent);
@@ -204,9 +203,13 @@ ApiAnswer printerSensors(const std::string& host, const std::string& portText) {
   if (!address.address) return {400, errorBody(address.error)};
   const CatalogAnswer answer = readPrinterCatalog(address.address->host, address.address->port);
   if (!answer.catalog) return {502, errorBody(answer.error)};
+  const std::vector<std::string>& sensorNames = answer.catalog->sensorNames;
+  const std::vector<std::string>& heaterNames = answer.catalog->heaterNames;
+  const std::optional<MatchedTemplate> matched = matchPrinterTemplate(sensorNames);
+  if (matched) return {200, printerSensorsBody(sensorNames, heaterNames, matched->sensors, matched->name)};
   const std::vector<WatchedSensor> suggested = suggestSensors(
-      answer.catalog->sensorNames, readSectionsOrNone(address.address->host, address.address->port), kMaxWatchedSensors);
-  return {200, printerSensorsBody(answer.catalog->sensorNames, suggested)};
+      sensorNames, readSectionsOrNone(address.address->host, address.address->port), kMaxWatchedSensors);
+  return {200, printerSensorsBody(sensorNames, heaterNames, suggested, std::nullopt)};
 }
 
 ApiAnswer wifiNetworks() {

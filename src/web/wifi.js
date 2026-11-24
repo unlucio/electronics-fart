@@ -1,5 +1,5 @@
 // Until the settings load, no WiFi is saved.
-const NO_SAVED_WIFI = { wifi: { ssid: '', static_ip: null }, hostname: '' };
+const NO_SAVED_WIFI = { ssid: '', static_ip: null };
 // The subnet mask most home networks use, filled in when Static IP is ticked.
 const USUAL_SUBNET = '255.255.255.0';
 
@@ -9,8 +9,8 @@ function savedWifi() {
   return saved ? JSON.parse(saved) : NO_SAVED_WIFI;
 }
 
-function keepSavedWifi(settings) {
-  byId('wifiFields').dataset.saved = JSON.stringify(settings);
+function keepSavedWifi(wifi) {
+  byId('wifiFields').dataset.saved = JSON.stringify(wifi);
 }
 
 // Change was pressed or the form typed in: it stays open even while connected.
@@ -92,13 +92,12 @@ function toggleStaticIp() {
   if (on && !byId('staticIpSubnet').value) byId('staticIpSubnet').value = USUAL_SUBNET;
 }
 
-function fillWifi(settings) {
-  byId('ssid').value = settings.wifi.ssid;
+function fillWifi(wifi) {
+  byId('ssid').value = wifi.ssid;
   byId('password').value = '';
   hidePassword('showPasswordButton');
   byId('openNetwork').checked = false;
-  showStaticIp(settings.wifi.static_ip);
-  byId('hostname').value = settings.hostname;
+  showStaticIp(wifi.static_ip);
 }
 
 // An empty password keeps the saved one, which only fits the saved network.
@@ -107,11 +106,11 @@ function readWifi() {
   const password = byId('password').value;
   const open = byId('openNetwork').checked;
   if (!ssid) throw new Error('Type or pick a WiFi name');
-  if (ssid !== savedWifi().wifi.ssid && !password && !open) throw new Error('Type the password of ' + ssid + ', or tick Open network');
+  if (ssid !== savedWifi().ssid && !password && !open) throw new Error('Type the password of ' + ssid + ', or tick Open network');
   const wifi = { ssid, static_ip: readStaticIp() };
   if (password) wifi.password = password;
   if (open) wifi.password = '';
-  return { wifi, hostname: byId('hostname').value };
+  return { wifi };
 }
 
 // Unticked is null, which is DHCP. The device checks the addresses.
@@ -125,15 +124,17 @@ function readStaticIp() {
   };
 }
 
-function joiningText(settings) {
-  return 'Saved. The device restarts and joins ' + settings.wifi.ssid + '. On that WiFi, open http://' + settings.hostname + '.local/. If it cannot join, its recovery network comes back in about 20 seconds.';
+// The name is empty only when the settings did not load.
+function joiningText(ssid, hostname) {
+  const address = hostname ? ' On that WiFi, open http://' + hostname + '.local/.' : '';
+  return 'Saved. The device restarts and joins ' + ssid + '.' + address + ' If it cannot join, its recovery network comes back in about 20 seconds.';
 }
 
 // Saving the same WiFi again restarts nothing, so the device joins on its own retry, which waits
 // until nobody is on the recovery network.
 function unchangedWifiText() {
   if (isOnHomeWifi()) return 'The device is already on this WiFi.';
-  return 'This WiFi is already saved. Leave the recovery network: the device tries again within 2 minutes.';
+  return 'This WiFi is already saved. Leave the recovery network: the device tries again 30 seconds later.';
 }
 
 async function connectWifi() {
@@ -141,7 +142,7 @@ async function connectWifi() {
     const settings = readWifi();
     const answer = await sendJson('/api/config', settings);
     setEditingWifi(answer.restarting);
-    showMessage('wifiMessage', answer.restarting ? joiningText(settings) : unchangedWifiText(), false);
+    showMessage('wifiMessage', answer.restarting ? joiningText(settings.wifi.ssid, savedHostname()) : unchangedWifiText(), false);
   } catch (error) {
     showMessage('wifiMessage', error.message, true);
   }

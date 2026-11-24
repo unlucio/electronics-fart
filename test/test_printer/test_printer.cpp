@@ -5,6 +5,7 @@
 #include "printer_address.h"
 #include "printer_discovery.h"
 #include "printer_link.h"
+#include "printer_templates.h"
 #include "sensor_suggestions.h"
 
 namespace {
@@ -286,8 +287,25 @@ void test_bad_printer_addresses_are_refused() {
   TEST_ASSERT_EQUAL_STRING("moonraker host is longer than 64", parsePrinterAddress(std::string(65, 'a'), "7125").error.c_str());
 }
 
+void test_u1_template_matches_the_u1_sensors() {
+  const std::optional<MatchedTemplate> matched = matchPrinterTemplate(
+      {"heater_bed", "temperature_sensor Rockchip", "tmc2240 stepper_x", "tmc2240 stepper_y", "extruder"});
+  TEST_ASSERT_TRUE(matched.has_value());
+  TEST_ASSERT_EQUAL_STRING("Snapmaker U1", matched->name.c_str());
+  TEST_ASSERT_EQUAL(3, matched->sensors.size());
+  TEST_ASSERT_EQUAL_STRING("tmc2240 stepper_x", matched->sensors[1].objectName.c_str());
+  TEST_ASSERT_EQUAL_FLOAT(90.0f, matched->sensors[1].curve.fullCelsius);
+}
+
+void test_no_template_without_all_its_sensors() {
+  TEST_ASSERT_FALSE(matchPrinterTemplate({"temperature_sensor Rockchip", "tmc2240 stepper_x"}).has_value());
+  TEST_ASSERT_FALSE(matchPrinterTemplate({}).has_value());
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_u1_template_matches_the_u1_sensors);
+  RUN_TEST(test_no_template_without_all_its_sensors);
   RUN_TEST(test_object_names_are_percent_encoded);
   RUN_TEST(test_catalog_path);
   RUN_TEST(test_status_path_lists_heaters_then_sensors);

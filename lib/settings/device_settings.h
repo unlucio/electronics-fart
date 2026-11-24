@@ -1,24 +1,28 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "cooling_policy.h"
+#include "device_config.h"
 #include "static_ip.h"
-
-// The ESP32-C3 GPIOs left once the strapping (2, 8, 9), flash (11 to 17), USB (18, 19) and
-// serial (20, 21) pins are taken out.
-constexpr std::array<uint8_t, 8> kFanCapablePins = {0, 1, 3, 4, 5, 6, 7, 10};
 
 constexpr size_t kMaxWatchedSensors = 4;
 constexpr size_t kMaxSensorNameLength = 64;
 // Each fan needs a PWM pin of its own, so the board's free pins are the only limit.
-constexpr size_t kMaxFans = kFanCapablePins.size();
+constexpr size_t kMaxFans = std::size(kFanCapablePins);
 constexpr size_t kMaxMoonrakerHostLength = 64;
+
+constexpr bool isFanCapablePin(uint8_t pin) {
+  for (const uint8_t capablePin : kFanCapablePins) {
+    if (pin == capablePin) return true;
+  }
+  return false;
+}
 
 struct WifiSettings {
   std::string ssid;
@@ -33,6 +37,8 @@ struct AccessPointSettings {
   std::string ssid;
   // Never empty: an open recovery network would let anyone nearby change the settings.
   std::string password;
+  // Open from power-on, also while the home WiFi works.
+  bool alwaysOn;
 };
 
 bool operator==(const AccessPointSettings& left, const AccessPointSettings& right);

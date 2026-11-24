@@ -1,24 +1,27 @@
 // Loaded last: the other files only declare, this one starts the page.
 
 function showSettings(settings) {
-  const wifi = { wifi: settings.wifi, hostname: settings.hostname };
-  keepSavedWifi(wifi);
+  keepSavedWifi(settings.wifi);
+  keepSavedHostname(settings.hostname);
   keepSavedMoonraker(settings.moonraker);
   keepSavedAccessPoint(settings.access_point);
-  fillWifi(wifi);
+  fillWifi(settings.wifi);
+  fillHostname(settings.hostname);
+  showHostnameForm(false);
   fillPrinter(settings.moonraker);
   fillAccessPoint(settings.access_point);
   showAccessPointForm(false);
   byId('mode').value = settings.cooling.mode;
   byId('manualPercent').value = settings.cooling.manual_percent;
-  byId('heaterPercent').value = settings.cooling.heater_percent;
-  byId('minimumPercent').value = settings.cooling.minimum_running_percent;
+  byId('autoStartPercent').value = settings.cooling.auto_start_percent;
+  fillHotChamber(settings.cooling.hot_chamber);
   showSensors(settings.cooling.sensors);
   showFans(settings.fans);
 }
 
 async function loadSettings() {
   try {
+    keepFanPins((await getJson('/api/board')).fan_pins);
     showSettings(await getJson('/api/config'));
   } catch (error) {
     return showMessage('loadMessage', 'Could not load the settings, reload the page: ' + error.message, true);
@@ -38,6 +41,9 @@ async function start() {
   byId('closePrinterButton').onclick = closePrinter;
   byId('changeAccessPointButton').onclick = changeAccessPoint;
   byId('closeAccessPointButton').onclick = closeAccessPoint;
+  byId('changeHostnameButton').onclick = changeHostname;
+  byId('closeHostnameButton').onclick = closeHostname;
+  byId('saveHostnameButton').onclick = saveHostname;
   // Typing keeps a form open: a link coming back must not fold it away mid-edit.
   byId('wifiFields').oninput = startEditingWifi;
   byId('printerFields').oninput = startEditingPrinter;

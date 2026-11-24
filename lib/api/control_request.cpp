@@ -21,7 +21,7 @@ ControlRequestResult applyControlRequest(FanMode currentMode, int currentManualP
   JsonVariantConst percentField = document["manual_percent"];
   const auto parsedMode = modeField.is<const char*>() ? parseFanMode(modeField.as<const char*>()) : std::nullopt;
   if (!modeField.isNull() && !parsedMode)
-    return rejected("mode must be off, manual, heater or auto", currentMode, currentManualPercent);
+    return rejected("mode must be off, manual or auto", currentMode, currentManualPercent);
 
   const bool percentValid = percentField.is<int>() && percentField.as<int>() >= 0 && percentField.as<int>() <= 100;
   if (!percentField.isNull() && !percentValid)

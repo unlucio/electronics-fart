@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 
 #include "cooling_names.h"
+#include "device_config.h"
 
 namespace {
 
@@ -47,10 +48,14 @@ std::string printersFoundBody(const std::vector<FoundPrinter>& printers) {
   return serialized(document);
 }
 
-std::string printerSensorsBody(const std::vector<std::string>& sensorNames, const std::vector<WatchedSensor>& suggested) {
+std::string printerSensorsBody(const std::vector<std::string>& sensorNames, const std::vector<std::string>& heaterNames,
+                               const std::vector<WatchedSensor>& suggested,
+                               const std::optional<std::string>& templateName) {
   JsonDocument document;
   JsonArray list = document["sensors"].to<JsonArray>();
   for (const std::string& name : sensorNames) list.add(name);
+  JsonArray heaters = document["heaters"].to<JsonArray>();
+  for (const std::string& name : heaterNames) heaters.add(name);
   JsonArray suggestions = document["suggested"].to<JsonArray>();
   for (const WatchedSensor& sensor : suggested) {
     JsonObject entry = suggestions.add<JsonObject>();
@@ -58,6 +63,15 @@ std::string printerSensorsBody(const std::vector<std::string>& sensorNames, cons
     entry["start_celsius"] = sensor.curve.startCelsius;
     entry["full_celsius"] = sensor.curve.fullCelsius;
   }
+  if (templateName) document["template"] = *templateName;
+  else document["template"] = nullptr;
+  return serialized(document);
+}
+
+std::string boardBody() {
+  JsonDocument document;
+  JsonArray pins = document["fan_pins"].to<JsonArray>();
+  for (const uint8_t pin : kFanCapablePins) pins.add(static_cast<int>(pin));
   return serialized(document);
 }
 

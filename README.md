@@ -6,10 +6,12 @@ with a chamber heater at 66 C, where the electronics need extra air.
 
 The device reads the printer through Moonraker and sets the fan speed:
 
-- **heater** mode: fans run at a fixed speed while any heater has a target.
-- **auto** mode: fans follow the temperatures of the printer sensors you pick, each on its own
-  curve.
-- **manual** and **off** modes for tests.
+- **off**: fans stopped.
+- **manual**: fans fixed at the manual speed.
+- **auto**: fans follow the temperatures of the printer sensors you pick, each on its own curve.
+- **Hot Chamber** (on or off, on top of the mode): while the chamber heater is on, or the chamber
+  is hot, manual runs at the Hot Chamber speed and in auto it replaces the Auto Starts speed as the
+  lowest speed. Off stays off.
 
 It never sends anything to the printer except read-only queries
 (`GET /printer/objects/query`, and `GET /server/database/item` for the printer name set in Fluidd
@@ -28,8 +30,12 @@ through a Y splitter, with only one tach wire connected.
 | any fan pin  | fan tach, optional (green wire on Noctua)  |
 | GND          | 12 V supply ground                         |
 
-- Fan pins: GPIO 0, 1, 3, 4, 5, 6, 7, 10. The others are boot, flash, USB or serial pins. So 1 to
-  8 fans, fewer when some have a tach pin. The default is one fan: PWM on GPIO5, tach on GPIO4.
+- Fan pins: the ones listed in `lib/device_config/device_config.h` (see Board config). For the
+  ESP32-C3-Zero they are GPIO 0 to 9; the others are flash, USB or serial pins, and GPIO10 drives
+  the board's RGB LED. So 1 to 10 fans, fewer when some have a tach pin. The default is one fan:
+  PWM on GPIO3, tach on GPIO4.
+- GPIO9 is the BOOT button pin: held low at power-on, for example by a tach wire, the board starts
+  in download mode, not the firmware. GPIO 2 and 8 are also read at power-on.
 - The fans and pins are set on the page (Fans) or in `fans` of `/api/config`.
 
 - Power: from the printer PSU (24 V on most), one buck converter to 12 V for the fans, one to
@@ -46,15 +52,16 @@ through a Y splitter, with only one tach wire connected.
 ## First setup and recovery
 
 When the device has no home WiFi set, or cannot reach it for 20 seconds, it opens its own
-network:
+network (or keeps it on all the time, see below):
 
 | Setting  | Default                                                |
 | -------- | ------------------------------------------------------ |
 | Name     | `electronics-fart-XXXX` (last 4 hex digits of the MAC) |
 | Password | `electronicsfart`                                      |
-| Address  | http://192.168.4.1/                                    |
+| Address  | http://192.168.69.2/                                   |
 
-Connections, Recovery WiFi, Change sets a new name and password; the device restarts to use them.
+Connections, Recovery WiFi, Change shows the saved password behind the eye button, and sets a
+new name, password or "Keep it on all the time"; the device restarts to use them.
 An empty name goes back to `electronics-fart-XXXX`. Keep the new password: with the home WiFi
 lost and the password forgotten, only a USB flash with a full erase brings the device back.
 
@@ -73,10 +80,28 @@ static IP opens the recovery network after about 20 seconds, the same as a wrong
 The printer part of Connections shows once the device is on the home WiFi: open the page there,
 find or type the Moonraker address and press "Save printer".
 
-While the recovery network is open and nobody is joined, the device tries the home WiFi again
-every 2 minutes. Once the home WiFi is back and the recovery network is empty, it closes.
+Connections, Device name, Change sets the address of the page on the home WiFi:
+`http://<name>.local/`, `electronics-fart` at first. Give each device its own name: lowercase
+letters, digits and inner hyphens, 32 at most. It is not the recovery WiFi name. The device
+restarts to use it.
 
-On the home WiFi the page is at `http://electronics-fart.local/` (the name is a setting).
+While the recovery network is open and nobody has been joined for 30 seconds, the device tries
+the home WiFi again, then every 30 seconds. Once the home WiFi is back and the recovery network
+is empty, it closes.
+
+Tick "Keep it on all the time" in Recovery WiFi to keep the recovery network open from power-on,
+also while the device is on the home WiFi. The recovery network then uses the home WiFi's channel:
+phones on it drop for a few seconds when the device joins or rejoins the home WiFi. If the home
+WiFi is lost, the device tries it again only while nobody is on the recovery network.
+
+The board's RGB LED shows the connections:
+
+| Colour | Means                                              |
+| ------ | -------------------------------------------------- |
+| Red    | on, not on any network                             |
+| Yellow | recovery network open, nobody joined               |
+| Blue   | a phone or laptop is on the recovery network       |
+| Green  | on the home WiFi                                   |
 
 The page has a web app manifest, so a phone or computer can keep it on the home screen. Browsers
 offer a full app install only on `https`, so over the device's plain `http` it may be a
@@ -96,31 +121,43 @@ device, passwords included. It is the same JSON as `GET /api/backup`.
 | Situation                                     | Speed                       | `reason`            |
 | --------------------------------------------- | --------------------------- | ------------------- |
 | mode off                                      | 0                           | `mode_off`          |
+| mode manual, hot chamber on                   | Hot Chamber speed           | `hot_chamber`       |
 | mode manual                                   | manual speed                | `manual_speed`      |
-| no good printer reading yet, or none for 30 s | 100%                        | `printer_lost`      |
-| mode heater, a heater has a target            | heater speed                | `heater_on`         |
-| mode heater, no heater on                     | 0                           | `heaters_off`       |
+| mode auto, no good printer reading yet, or none for 30 s | 100%             | `printer_lost`      |
 | mode auto, no watched sensor has a reading    | 100%                        | `no_sensor_reading` |
 | mode auto, a sensor above its start           | highest curve speed         | `temperature_curve` |
+| mode auto, all sensors cool, hot chamber on   | Hot Chamber speed           | `hot_chamber`       |
 | mode auto, all sensors 3 C below their start  | 0                           | `all_cool`          |
 
-- In auto mode each sensor climbs from the lowest running speed at its start temperature to
-  100% at its full temperature. The fastest sensor wins. The fans stop only once every sensor
-  is 3 C below its start, so they do not flap on and off.
-- After power-on the fans run at 100% until the first good printer reading.
+- In auto mode each sensor climbs from the Auto Starts speed at its "Start at (°C)" to 100% at
+  its "Full fart at (°C)", and back down as it cools. The fastest sensor wins. The fans stop
+  only once every sensor is 3 C below its start, so they do not flap on and off.
+- Hot Chamber watches a chamber thermometer (`temperature_sensor chamber`), a chamber heater
+  (`heater_generic panda_breath`), or both. It is on while that heater has a target, or while
+  the thermometer is at or above "Chamber start at (°C)" (off again 3 C below it). Then manual
+  runs at the Hot Chamber speed, and in auto the Hot Chamber speed replaces the Auto Starts speed
+  as the lowest speed. With the printer lost, or the thermometer giving no reading, it stays as
+  it was last seen.
+- In auto, after power-on the fans run at 100% until the first good printer reading.
 - All fans always get the same speed.
 
 ## Picking the sensors
 
 No sensors are set at first: in auto mode the fans run at 100% (`no_sensor_reading`) until you
-pick some on the Fans tab. Once the printer answers, "Use suggested sensors" fills the list with
-the sensors most likely to show how hot the electronics run, each with a starting curve:
+pick some on the Fans tab.
 
-| Sensor                                                | Start C | Full C |
+When the printer has every sensor of a printer template (see Board config) and the list is
+empty, the page fills in that template's sensors and curves. Press "Save fans" to keep them.
+The Snapmaker U1 template comes built in.
+
+For other printers, once the printer answers, "Use suggested sensors" fills the list with the
+sensors most likely to show how hot the electronics run, each with a starting curve:
+
+| Sensor                                                | Start at (°C) | Full fart at (°C) |
 | ----------------------------------------------------- | ------- | ------ |
-| host CPU (`sensor_type: temperature_host`)            | 55      | 75     |
-| main board MCU (`temperature_mcu` on the `mcu` board) | 55      | 75     |
-| stepper drivers (`tmc...` objects)                    | 60      | 90     |
+| host CPU (`sensor_type: temperature_host`)            | 55            | 75                |
+| main board MCU (`temperature_mcu` on the `mcu` board) | 55            | 75                |
+| stepper drivers (`tmc...` objects)                    | 60            | 90                |
 
 At most 4, in that order. The device reads the printer config to tell them apart. Check the
 list and curves, then press "Save fans".
@@ -196,7 +233,7 @@ Send JSON with `Content-Type: application/json`. Any bad field rejects the whole
 ```
 
 Answer `200` `{"mode":"manual","manual_percent":70}`, or `400` `{"error":"..."}`.
-Modes: `off`, `manual`, `heater`, `auto`.
+Modes: `off`, `manual`, `auto`.
 
 ### GET /api/printers
 
@@ -223,13 +260,20 @@ reads the printer: `GET /printer/objects/query` for the sensors and for the conf
 
 ```json
 {
-  "sensors": ["temperature_sensor Rockchip", "tmc2240 stepper_x"],
+  "sensors": ["temperature_sensor Rockchip", "tmc2240 stepper_x", "tmc2240 stepper_y"],
+  "heaters": ["heater_bed", "extruder"],
   "suggested": [
     { "name": "temperature_sensor Rockchip", "start_celsius": 55, "full_celsius": 75 },
-    { "name": "tmc2240 stepper_x", "start_celsius": 60, "full_celsius": 90 }
-  ]
+    { "name": "tmc2240 stepper_x", "start_celsius": 60, "full_celsius": 90 },
+    { "name": "tmc2240 stepper_y", "start_celsius": 60, "full_celsius": 90 }
+  ],
+  "template": "Snapmaker U1"
 }
 ```
+
+- `heaters` are the printer's heaters, for the Hot Chamber heater.
+- `template` is the name of the printer template the printer fits, and `suggested` then holds
+  its sensors. `null` when none fits: `suggested` is then the guessed sensors.
 
 - It takes up to about 10 seconds, and up to about 35 when the printer name does not resolve.
   Meanwhile the device answers no other request.
@@ -249,6 +293,14 @@ Lists the WiFi networks in range, strongest first, each name once. Hidden networ
 - Answers `503` `{"error":"wifi scan failed, try again in a few seconds"}` when the device is
   busy joining a network.
 
+### GET /api/board
+
+The fan pins this firmware offers, from `lib/device_config/device_config.h`.
+
+```json
+{ "fan_pins": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }
+```
+
 Any other path under `/api/` answers `404` `{"error":"no such api path"}`.
 
 ### GET /api/config
@@ -265,19 +317,19 @@ recovery WiFi password is left out. `static_ip` is `null` when the address comes
     "password_set": true
   },
   "hostname": "electronics-fart",
-  "access_point": { "ssid": "" },
+  "access_point": { "ssid": "", "always_on": false },
   "moonraker": { "host": "printer.local", "port": 7125 },
   "cooling": {
     "mode": "auto",
     "manual_percent": 50,
-    "heater_percent": 60,
-    "minimum_running_percent": 20,
+    "auto_start_percent": 20,
+    "hot_chamber": { "enabled": true, "thermometer": "temperature_sensor chamber", "heater": "heater_generic panda_breath", "start_celsius": 45, "percent": 60 },
     "sensors": [
       { "name": "temperature_sensor host_cpu", "start_celsius": 55, "full_celsius": 75 },
       { "name": "tmc2209 stepper_x", "start_celsius": 60, "full_celsius": 90 }
     ]
   },
-  "fans": [{ "pwm_pin": 5, "tach_pin": 4 }]
+  "fans": [{ "pwm_pin": 3, "tach_pin": 4 }]
 }
 ```
 
@@ -292,24 +344,29 @@ Anyone on the WiFi can read it, like the rest of the API.
 Send JSON with `Content-Type: application/json` (a form body is not read). Send only the
 fields to change, same shape as above, with `"password"` instead of
 `"password_set"`. Send `access_point.password` only to change it: left out, the saved one stays.
-`cooling.sensors` (at most 4) and `fans` (at most 8), when sent, replace the whole list, and each entry needs all its fields (`tach_pin` may be `null`, no tach wire). Any bad field rejects the whole change.
+`cooling.sensors` (at most 4) and `fans` (at most 10), when sent, replace the whole list, and each entry needs all its fields (`tach_pin` may be `null`, no tach wire). Any bad field rejects the whole change.
 
 | Field                     | Rule                                           |
 | ------------------------- | ---------------------------------------------- |
 | `wifi.ssid`               | up to 32 bytes, empty means no home WiFi       |
 | `wifi.password`           | empty, 8 to 63 characters, or 64 hex digits    |
-| `wifi.static_ip`          | `null` (DHCP) or all of `ip`, `gateway`, `subnet`, `dns` as dotted IPv4; ip and gateway are hosts of one subnet; the subnet does not include 192.168.4.x, the recovery network |
+| `wifi.static_ip`          | `null` (DHCP) or all of `ip`, `gateway`, `subnet`, `dns` as dotted IPv4; ip and gateway are hosts of one subnet; the subnet does not include 192.168.69.0/24, the recovery network |
 | `hostname`                | lowercase letters, digits, inner hyphens, 32 max |
 | `access_point.ssid`       | up to 32 bytes, no ASCII control characters, no space at the start or end, not the same as `wifi.ssid`; empty means `electronics-fart-XXXX` (not compared with `wifi.ssid`) |
 | `access_point.password`   | 8 to 63 printable ASCII characters, never empty |
+| `access_point.always_on`  | `true` keeps the recovery WiFi open all the time, `false` (default) opens it only when there is no home WiFi or it is lost |
 | `moonraker.host`          | letters, digits, hyphens and dots, 64 max      |
 | `moonraker.port`          | 1 to 65535                                     |
 | percent fields            | whole numbers 0 to 100                         |
-| `minimum_running_percent` | whole number 1 to 100                          |
+| `cooling.mode`            | `off`, `manual` or `auto`                      |
+| `auto_start_percent`      | whole number 1 to 100                          |
+| `hot_chamber`             | any of `enabled` (true or false), `thermometer` and `heater` (Klipper object names, 64 max, `""` for none, at least one once `enabled` is `true`), `start_celsius`, `percent` |
+| `hot_chamber.start_celsius` | -20 to 150                                   |
+| `hot_chamber.percent`     | whole number 1 to 100                          |
 | `sensors[].name`          | Klipper object name, 1 to 64 characters        |
 | `sensors[].*_celsius`     | -20 to 150, start below full                   |
-| `fans`                    | 1 to 8 fans, each pin used once                |
-| `fans[].pwm_pin`, `tach_pin` | GPIO 0, 1, 3, 4, 5, 6, 7 or 10              |
+| `fans`                    | 1 to 10 fans, each pin used once               |
+| `fans[].pwm_pin`, `tach_pin` | one of the fan pins of `GET /api/board`     |
 
 Answer `200` `{"saved":true,"restarting":false}`, `400` `{"error":"..."}`, or `500`
 `{"error":"could not save the settings"}`.
@@ -325,6 +382,23 @@ curl -F "firmware=@.pio/build/esp32c3/firmware.bin" http://electronics-fart.loca
 ```
 
 Answer `200` `{"updated":true,"restarting":true}`, or `400` `{"error":"..."}`.
+
+## Board config
+
+`lib/device_config/device_config.h` holds what differs from board to board and printer to
+printer. Edit it, then build:
+
+| Setting                 | Means                                                              |
+| ----------------------- | ------------------------------------------------------------------ |
+| `kFanCapablePins`       | the GPIOs offered for fans; leave out flash, USB, serial, LED pins |
+| `kDefaultFanPwmPin`     | fan 1 PWM pin when nothing is saved (GPIO3)                        |
+| `kDefaultFanTachPin`    | fan 1 tach pin when nothing is saved (GPIO4)                       |
+| `kRecoveryIp`           | the device's address on the recovery WiFi (192.168.69.2)           |
+| `kRecoverySubnet`       | the recovery WiFi's mask (255.255.255.0, so 192.168.69.0/24), /24 to /28 |
+| `kPrinterTemplates`     | printer models with their sensors and curves (`name`, start, full) |
+
+A printer template has 1 to 4 sensors, each with its start below its full temperature; the
+build fails otherwise.
 
 ## Development
 

@@ -25,12 +25,16 @@ extern const uint8_t kStatusScriptStart[] asm("_binary_src_web_status_js_start")
 extern const uint8_t kStatusScriptEnd[] asm("_binary_src_web_status_js_end");
 extern const uint8_t kWifiScriptStart[] asm("_binary_src_web_wifi_js_start");
 extern const uint8_t kWifiScriptEnd[] asm("_binary_src_web_wifi_js_end");
+extern const uint8_t kDeviceNameScriptStart[] asm("_binary_src_web_device_name_js_start");
+extern const uint8_t kDeviceNameScriptEnd[] asm("_binary_src_web_device_name_js_end");
 extern const uint8_t kPrinterScriptStart[] asm("_binary_src_web_printer_js_start");
 extern const uint8_t kPrinterScriptEnd[] asm("_binary_src_web_printer_js_end");
 extern const uint8_t kRecoveryWifiScriptStart[] asm("_binary_src_web_recovery_wifi_js_start");
 extern const uint8_t kRecoveryWifiScriptEnd[] asm("_binary_src_web_recovery_wifi_js_end");
 extern const uint8_t kSensorsScriptStart[] asm("_binary_src_web_sensors_js_start");
 extern const uint8_t kSensorsScriptEnd[] asm("_binary_src_web_sensors_js_end");
+extern const uint8_t kHotChamberScriptStart[] asm("_binary_src_web_hot_chamber_js_start");
+extern const uint8_t kHotChamberScriptEnd[] asm("_binary_src_web_hot_chamber_js_end");
 extern const uint8_t kFansScriptStart[] asm("_binary_src_web_fans_js_start");
 extern const uint8_t kFansScriptEnd[] asm("_binary_src_web_fans_js_end");
 extern const uint8_t kFirmwareScriptStart[] asm("_binary_src_web_firmware_js_start");
@@ -72,9 +76,11 @@ const EmbeddedFile kEmbeddedFiles[] = {
   {"/api.js", "text/javascript", kApiScriptStart, kApiScriptEnd},
   {"/status.js", "text/javascript", kStatusScriptStart, kStatusScriptEnd},
   {"/wifi.js", "text/javascript", kWifiScriptStart, kWifiScriptEnd},
+  {"/device-name.js", "text/javascript", kDeviceNameScriptStart, kDeviceNameScriptEnd},
   {"/printer.js", "text/javascript", kPrinterScriptStart, kPrinterScriptEnd},
   {"/recovery-wifi.js", "text/javascript", kRecoveryWifiScriptStart, kRecoveryWifiScriptEnd},
   {"/sensors.js", "text/javascript", kSensorsScriptStart, kSensorsScriptEnd},
+  {"/hot-chamber.js", "text/javascript", kHotChamberScriptStart, kHotChamberScriptEnd},
   {"/fans.js", "text/javascript", kFansScriptStart, kFansScriptEnd},
   {"/firmware.js", "text/javascript", kFirmwareScriptStart, kFirmwareScriptEnd},
   {"/app.js", "text/javascript", kAppScriptStart, kAppScriptEnd},
@@ -113,6 +119,8 @@ void servePrinterSensors() {
 }
 
 void serveWifiNetworks() { sendAnswer(portalHooks.wifiNetworks()); }
+
+void serveBoard() { sendJson(200, boardBody()); }
 
 // Collected in beginPortal(). Any other body would reach the upload callback as raw data.
 bool isMultipartRequest() { return server.header("Content-Type").startsWith("multipart/"); }
@@ -208,6 +216,7 @@ void beginPortal(const PortalHooks& hooks) {
   server.on("/api/printers", HTTP_GET, servePrinters);
   server.on("/api/printers/sensors", HTTP_GET, servePrinterSensors);
   server.on("/api/wifi/networks", HTTP_GET, serveWifiNetworks);
+  server.on("/api/board", HTTP_GET, serveBoard);
   server.on("/api/firmware", HTTP_POST, finishFirmware, receiveFirmwareChunk);
   server.onNotFound(serveUnknownPath);
   server.begin();

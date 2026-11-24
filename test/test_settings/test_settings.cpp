@@ -12,7 +12,8 @@ void test_stored_settings_round_trip() {
   DeviceSettings settings = defaultDeviceSettings();
   settings.wifi = {"home", "secretpass", std::nullopt};
   settings.moonraker.host = "printer.local";
-  settings.cooling.mode = FanMode::Heater;
+  settings.cooling.mode = FanMode::Manual;
+  settings.cooling.hotChamber = {true, "temperature_sensor cavity", "heater_generic panda_breath", 42.5f, 70};
   settings.cooling.watchedSensors = {{"temperature_sensor cavity", {40.25f, 61.75f}}};
   const SettingsPatchResult loaded =
       applySettingsPatch(defaultDeviceSettings(), encodeSettings(settings, SecretHandling::Include));
@@ -20,7 +21,13 @@ void test_stored_settings_round_trip() {
   TEST_ASSERT_EQUAL_STRING("home", loaded.settings.wifi.ssid.c_str());
   TEST_ASSERT_EQUAL_STRING("secretpass", loaded.settings.wifi.password.c_str());
   TEST_ASSERT_EQUAL_STRING("printer.local", loaded.settings.moonraker.host.c_str());
-  TEST_ASSERT_TRUE(loaded.settings.cooling.mode == FanMode::Heater);
+  TEST_ASSERT_TRUE(loaded.settings.cooling.mode == FanMode::Manual);
+  const HotChamberSettings& hotChamber = loaded.settings.cooling.hotChamber;
+  TEST_ASSERT_TRUE(hotChamber.enabled);
+  TEST_ASSERT_EQUAL_STRING("temperature_sensor cavity", hotChamber.thermometerName.c_str());
+  TEST_ASSERT_EQUAL_STRING("heater_generic panda_breath", hotChamber.heaterName.c_str());
+  TEST_ASSERT_EQUAL_FLOAT(42.5f, hotChamber.startCelsius);
+  TEST_ASSERT_EQUAL(70, hotChamber.percent);
   TEST_ASSERT_EQUAL(1, loaded.settings.cooling.watchedSensors.size());
   const WatchedSensor& sensor = loaded.settings.cooling.watchedSensors[0];
   TEST_ASSERT_EQUAL_STRING("temperature_sensor cavity", sensor.objectName.c_str());
@@ -47,12 +54,38 @@ void test_api_view_posted_back_changes_nothing() {
 
 void test_partial_patch_keeps_other_fields() {
   const SettingsPatchResult result =
-      applySettingsPatch(defaultDeviceSettings(), R"({"cooling":{"heater_percent":80}})");
+      applySettingsPatch(defaultDeviceSettings(), R"({"cooling":{"hot_chamber":{"percent":80}}})");
   TEST_ASSERT_TRUE(result.accepted);
-  TEST_ASSERT_EQUAL(80, result.settings.cooling.heaterPercent);
-  TEST_ASSERT_EQUAL(20, result.settings.cooling.minimumRunningPercent);
+  TEST_ASSERT_EQUAL(80, result.settings.cooling.hotChamber.percent);
+  TEST_ASSERT_EQUAL_FLOAT(45.0f, result.settings.cooling.hotChamber.startCelsius);
+  TEST_ASSERT_EQUAL(20, result.settings.cooling.autoStartPercent);
   TEST_ASSERT_EQUAL(7125, result.settings.moonraker.port);
   TEST_ASSERT_FALSE(result.restartNeeded);
+}
+
+void test_old_hot_chamber_sensor_is_thermometer_and_heater() {
+  const SettingsPatchResult result = applySettingsPatch(
+      defaultDeviceSettings(),
+      R"({"wifi":{"ssid":"home"},"cooling":{"auto_start_percent":40,"hot_chamber":{"enabled":true,)"
+      R"("sensor":"heater_generic panda_breath","start_celsius":50,"percent":75}}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("home", result.settings.wifi.ssid.c_str());
+  const HotChamberSettings& hotChamber = result.settings.cooling.hotChamber;
+  TEST_ASSERT_TRUE(hotChamber.enabled);
+  TEST_ASSERT_EQUAL_STRING("heater_generic panda_breath", hotChamber.thermometerName.c_str());
+  TEST_ASSERT_EQUAL_STRING("heater_generic panda_breath", hotChamber.heaterName.c_str());
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, hotChamber.startCelsius);
+  TEST_ASSERT_EQUAL(75, hotChamber.percent);
+  TEST_ASSERT_EQUAL(40, result.settings.cooling.autoStartPercent);
+}
+
+void test_new_hot_chamber_names_win_over_old_sensor() {
+  const SettingsPatchResult result = applySettingsPatch(
+      defaultDeviceSettings(),
+      R"({"cooling":{"hot_chamber":{"enabled":true,"sensor":"old","heater":"heater_generic panda_breath"}}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("", result.settings.cooling.hotChamber.thermometerName.c_str());
+  TEST_ASSERT_EQUAL_STRING("heater_generic panda_breath", result.settings.cooling.hotChamber.heaterName.c_str());
 }
 
 void test_wifi_change_needs_restart() {
@@ -74,8 +107,13 @@ void test_invalid_patches_are_rejected_whole() {
   const char* const invalidPatches[] = {
       "nope",
       "[1]",
-      R"({"cooling":{"heater_percent":101}})",
-      R"({"cooling":{"heater_percent":50.5}})",
+      R"({"cooling":{"hot_chamber":{"percent":0}}})",
+      R"({"cooling":{"hot_chamber":{"percent":101}}})",
+      R"({"cooling":{"hot_chamber":{"percent":50.5}}})",
+      R"({"cooling":{"hot_chamber":{"enabled":true}}})",
+      R"({"cooling":{"hot_chamber":{"enabled":true,"thermometer":"","heater":""}}})",
+      R"({"cooling":{"hot_chamber":{"start_celsius":"hot"}}})",
+      R"({"cooling":{"mode":"heater"}})",
       R"({"cooling":{"mode":"turbo"}})",
       R"({"cooling":{"sensors":[{"name":"a","start_celsius":70,"full_celsius":60}]}})",
       R"({"cooling":{"sensors":[{"name":"","start_celsius":40,"full_celsius":60}]}})",
@@ -90,7 +128,8 @@ void test_invalid_patches_are_rejected_whole() {
       R"({"wifi":"home"})",
       R"({"moonraker":5})",
       R"({"cooling":[]})",
-      R"({"cooling":{"minimum_running_percent":0}})",
+      R"({"cooling":{"auto_start_percent":0}})",
+      R"({"cooling":{"auto_start_percent":101}})",
       R"({"wifi":{"password":"0123456789abcdefABCDEF0123456789abcdef0123456789abcdef012345678g"}})",
       R"({"wifi":{"password":"0123456789abcdefABCDEF0123456789abcdef0123456789abcdef0123456789a"}})",
   };
@@ -120,13 +159,21 @@ void test_raw_wpa_key_is_accepted() {
 void test_default_is_one_fan_with_tach() {
   const DeviceSettings settings = defaultDeviceSettings();
   TEST_ASSERT_EQUAL(1, settings.fans.size());
-  TEST_ASSERT_EQUAL(5, settings.fans[0].pwmPin);
+  TEST_ASSERT_EQUAL(3, settings.fans[0].pwmPin);
   TEST_ASSERT_EQUAL(4, *settings.fans[0].tachPin);
+}
+
+void test_default_cooling_has_no_sensors() {
+  const CoolingSettings cooling = defaultDeviceSettings().cooling;
+  TEST_ASSERT_TRUE(cooling.mode == FanMode::Auto);
+  TEST_ASSERT_EQUAL(20, cooling.autoStartPercent);
+  TEST_ASSERT_FALSE(cooling.hotChamber.enabled);
+  TEST_ASSERT_TRUE(cooling.watchedSensors.empty());
 }
 
 void test_fans_replace_the_list_and_need_restart() {
   const SettingsPatchResult result =
-      applySettingsPatch(defaultDeviceSettings(), R"({"fans":[{"pwm_pin":5,"tach_pin":4},{"pwm_pin":6}]})");
+      applySettingsPatch(defaultDeviceSettings(), R"({"fans":[{"pwm_pin":3,"tach_pin":4},{"pwm_pin":6}]})");
   TEST_ASSERT_TRUE(result.accepted);
   TEST_ASSERT_TRUE(result.restartNeeded);
   TEST_ASSERT_EQUAL(2, result.settings.fans.size());
@@ -137,23 +184,23 @@ void test_fans_replace_the_list_and_need_restart() {
 void test_every_fan_pin_can_drive_a_fan() {
   const SettingsPatchResult result = applySettingsPatch(
       defaultDeviceSettings(),
-      R"({"fans":[{"pwm_pin":0},{"pwm_pin":1},{"pwm_pin":3},{"pwm_pin":4},{"pwm_pin":5},{"pwm_pin":6},{"pwm_pin":7},{"pwm_pin":10}]})");
+      R"({"fans":[{"pwm_pin":0},{"pwm_pin":1},{"pwm_pin":2},{"pwm_pin":3},{"pwm_pin":4},{"pwm_pin":5},{"pwm_pin":6},{"pwm_pin":7},{"pwm_pin":8},{"pwm_pin":9}]})");
   TEST_ASSERT_TRUE_MESSAGE(result.accepted, result.error.c_str());
-  TEST_ASSERT_EQUAL(8, result.settings.fans.size());
+  TEST_ASSERT_EQUAL(10, result.settings.fans.size());
 }
 
 void test_fans_round_trip_with_null_tach() {
   DeviceSettings settings = defaultDeviceSettings();
-  settings.fans = {{10, std::nullopt}, {0, 1}};
+  settings.fans = {{7, std::nullopt}, {0, 1}};
   const std::string encoded = encodeSettings(settings, SecretHandling::Hide);
-  TEST_ASSERT_NOT_EQUAL(std::string::npos, encoded.find(R"("fans":[{"pwm_pin":10,"tach_pin":null},{"pwm_pin":0,"tach_pin":1}])"));
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, encoded.find(R"("fans":[{"pwm_pin":7,"tach_pin":null},{"pwm_pin":0,"tach_pin":1}])"));
   const SettingsPatchResult loaded = applySettingsPatch(defaultDeviceSettings(), encoded);
   TEST_ASSERT_TRUE(loaded.accepted);
   TEST_ASSERT_TRUE(loaded.settings.fans == settings.fans);
 }
 
 void test_same_fans_need_no_restart() {
-  const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), R"({"fans":[{"pwm_pin":5,"tach_pin":4}]})");
+  const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), R"({"fans":[{"pwm_pin":3,"tach_pin":4}]})");
   TEST_ASSERT_TRUE(result.accepted);
   TEST_ASSERT_FALSE(result.restartNeeded);
 }
@@ -164,13 +211,13 @@ void test_bad_fans_are_rejected() {
       R"({"fans":{"pwm_pin":5}})",
       R"({"fans":[5]})",
       R"({"fans":[{"tach_pin":4}]})",
-      R"({"fans":[{"pwm_pin":8}]})",
+      R"({"fans":[{"pwm_pin":11}]})",
+      R"({"fans":[{"pwm_pin":10}]})",
       R"({"fans":[{"pwm_pin":5,"tach_pin":18}]})",
       R"({"fans":[{"pwm_pin":5.5}]})",
       R"({"fans":[{"pwm_pin":"5"}]})",
       R"({"fans":[{"pwm_pin":5,"tach_pin":5}]})",
       R"({"fans":[{"pwm_pin":5,"tach_pin":4},{"pwm_pin":6,"tach_pin":4}]})",
-      R"({"fans":[{"pwm_pin":0},{"pwm_pin":1},{"pwm_pin":3},{"pwm_pin":4},{"pwm_pin":5},{"pwm_pin":6},{"pwm_pin":7},{"pwm_pin":10},{"pwm_pin":0}]})",
   };
   for (const char* patch : invalidPatches) {
     const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), patch);
@@ -178,6 +225,15 @@ void test_bad_fans_are_rejected() {
     TEST_ASSERT_FALSE_MESSAGE(result.error.empty(), patch);
     TEST_ASSERT_EQUAL_MESSAGE(1, result.settings.fans.size(), patch);
   }
+}
+
+// Eleven fans must repeat a pin, so the error text shows the count was checked first.
+void test_more_fans_than_pins_are_rejected() {
+  const SettingsPatchResult result = applySettingsPatch(
+      defaultDeviceSettings(),
+      R"({"fans":[{"pwm_pin":0},{"pwm_pin":1},{"pwm_pin":2},{"pwm_pin":3},{"pwm_pin":4},{"pwm_pin":5},{"pwm_pin":6},{"pwm_pin":7},{"pwm_pin":8},{"pwm_pin":9},{"pwm_pin":0}]})");
+  TEST_ASSERT_FALSE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("fans must list 1 to 10 fans", result.error.c_str());
 }
 
 constexpr const char* kStaticIpPatch =
@@ -243,10 +299,11 @@ void test_bad_static_ip_is_rejected() {
 
 // Written as numbers: the repo gate rejects dotted private addresses other than the recovery one.
 void test_static_ip_must_not_cover_recovery_network() {
-  const StaticIp insideRecovery{{192, 168, 4, 20}, {192, 168, 4, 254}, {255, 255, 255, 0}, {192, 0, 2, 53}};
+  const StaticIp insideRecovery{{192, 168, 69, 20}, {192, 168, 69, 254}, {255, 255, 255, 0}, {192, 0, 2, 53}};
   const StaticIp coversRecovery{{192, 168, 0, 10}, {192, 168, 0, 1}, {255, 255, 0, 0}, {192, 0, 2, 53}};
-  const StaticIp nextToRecovery{{192, 168, 5, 10}, {192, 168, 5, 1}, {255, 255, 255, 0}, {192, 0, 2, 53}};
-  TEST_ASSERT_NOT_NULL(strstr(checkStaticIp(insideRecovery).c_str(), "recovery"));
+  const StaticIp nextToRecovery{{192, 168, 70, 10}, {192, 168, 70, 1}, {255, 255, 255, 0}, {192, 0, 2, 53}};
+  TEST_ASSERT_EQUAL_STRING("wifi static_ip subnet must not include 192.168.69.0/24, the recovery network",
+                           checkStaticIp(insideRecovery).c_str());
   TEST_ASSERT_NOT_NULL(strstr(checkStaticIp(coversRecovery).c_str(), "recovery"));
   TEST_ASSERT_EQUAL_STRING("", checkStaticIp(nextToRecovery).c_str());
 }
@@ -255,25 +312,35 @@ void test_default_recovery_network() {
   const DeviceSettings settings = defaultDeviceSettings();
   TEST_ASSERT_TRUE(settings.accessPoint.ssid.empty());
   TEST_ASSERT_EQUAL_STRING("electronicsfart", settings.accessPoint.password.c_str());
+  TEST_ASSERT_FALSE(settings.accessPoint.alwaysOn);
+}
+
+void test_always_on_alone_restarts_and_keeps_the_rest() {
+  const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), R"({"access_point":{"always_on":true}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_TRUE(result.restartNeeded);
+  TEST_ASSERT_TRUE(result.settings.accessPoint.alwaysOn);
+  TEST_ASSERT_EQUAL_STRING("electronicsfart", result.settings.accessPoint.password.c_str());
 }
 
 void test_recovery_network_round_trip() {
   DeviceSettings settings = defaultDeviceSettings();
-  settings.accessPoint = {"fan box", "new secret 1"};
+  settings.accessPoint = {"fan box", "new secret 1", true};
   const SettingsPatchResult loaded =
       applySettingsPatch(defaultDeviceSettings(), encodeSettings(settings, SecretHandling::Include));
   TEST_ASSERT_TRUE(loaded.accepted);
   TEST_ASSERT_TRUE(loaded.restartNeeded);
   TEST_ASSERT_EQUAL_STRING("fan box", loaded.settings.accessPoint.ssid.c_str());
   TEST_ASSERT_EQUAL_STRING("new secret 1", loaded.settings.accessPoint.password.c_str());
+  TEST_ASSERT_TRUE(loaded.settings.accessPoint.alwaysOn);
 }
 
 void test_api_view_hides_the_recovery_password() {
   DeviceSettings settings = defaultDeviceSettings();
-  settings.accessPoint = {"fan box", "new secret 1"};
+  settings.accessPoint = {"fan box", "new secret 1", false};
   const std::string view = encodeSettings(settings, SecretHandling::Hide);
   TEST_ASSERT_EQUAL(std::string::npos, view.find("new secret 1"));
-  TEST_ASSERT_NOT_EQUAL(std::string::npos, view.find("\"access_point\":{\"ssid\":\"fan box\"}"));
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, view.find("\"access_point\":{\"ssid\":\"fan box\",\"always_on\":false}"));
   const SettingsPatchResult result = applySettingsPatch(settings, view);
   TEST_ASSERT_TRUE(result.accepted);
   TEST_ASSERT_FALSE(result.restartNeeded);
@@ -291,6 +358,8 @@ void test_recovery_name_alone_keeps_the_password() {
 void test_bad_recovery_network_is_rejected() {
   const char* const badPatches[] = {
       R"({"access_point":"fan box"})",
+      R"({"access_point":{"always_on":"yes"}})",
+      R"({"access_point":{"always_on":1}})",
       R"({"access_point":{"ssid":"123456789012345678901234567890123"}})",
       R"({"access_point":{"ssid":5}})",
       R"({"access_point":{"password":""}})",
@@ -365,23 +434,28 @@ int main() {
   RUN_TEST(test_api_view_hides_the_password);
   RUN_TEST(test_api_view_posted_back_changes_nothing);
   RUN_TEST(test_partial_patch_keeps_other_fields);
+  RUN_TEST(test_old_hot_chamber_sensor_is_thermometer_and_heater);
+  RUN_TEST(test_new_hot_chamber_names_win_over_old_sensor);
   RUN_TEST(test_wifi_change_needs_restart);
   RUN_TEST(test_sensors_replace_the_list);
   RUN_TEST(test_invalid_patches_are_rejected_whole);
   RUN_TEST(test_empty_password_clears_it);
   RUN_TEST(test_raw_wpa_key_is_accepted);
   RUN_TEST(test_default_is_one_fan_with_tach);
+  RUN_TEST(test_default_cooling_has_no_sensors);
   RUN_TEST(test_fans_replace_the_list_and_need_restart);
   RUN_TEST(test_every_fan_pin_can_drive_a_fan);
   RUN_TEST(test_fans_round_trip_with_null_tach);
   RUN_TEST(test_same_fans_need_no_restart);
   RUN_TEST(test_bad_fans_are_rejected);
+  RUN_TEST(test_more_fans_than_pins_are_rejected);
   RUN_TEST(test_static_ip_round_trip);
   RUN_TEST(test_static_ip_absent_keeps_and_null_clears);
   RUN_TEST(test_bad_static_ip_is_rejected);
   RUN_TEST(test_static_ip_must_not_cover_recovery_network);
   RUN_TEST(test_parse_ipv4);
   RUN_TEST(test_default_recovery_network);
+  RUN_TEST(test_always_on_alone_restarts_and_keeps_the_rest);
   RUN_TEST(test_recovery_network_round_trip);
   RUN_TEST(test_api_view_hides_the_recovery_password);
   RUN_TEST(test_recovery_name_alone_keeps_the_password);

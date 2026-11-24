@@ -1,6 +1,6 @@
 const MAX_SENSORS = 4;
 const NEW_SENSOR = { name: '', start_celsius: 50, full_celsius: 80 };
-const NO_SENSORS = { sensors: [], suggested: [] };
+const NO_SENSORS = { sensors: [], heaters: [], suggested: [] };
 
 // The sensors of the printer in the Moonraker fields, read by scanSensors().
 function availableSensors() {
@@ -9,6 +9,15 @@ function availableSensors() {
 
 function keepAvailableSensors(names) {
   byId('sensors').dataset.available = JSON.stringify(names);
+}
+
+// The heaters of that printer, for the Hot Chamber heater.
+function availableHeaters() {
+  return JSON.parse(byId('sensors').dataset.heaters || '[]');
+}
+
+function keepAvailableHeaters(names) {
+  byId('sensors').dataset.heaters = JSON.stringify(names);
 }
 
 // The sensors the device proposes for that printer, with their curves.
@@ -20,12 +29,19 @@ function suggestedSensors() {
 function sensorSelect(selectedName, label) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', label);
-  select.add(new Option('(pick a sensor)', ''));
-  const available = availableSensors();
+  fillSensorOptions(select, selectedName);
+  return select;
+}
+
+function fillSensorOptions(select, selectedName) {
+  fillNameOptions(select, availableSensors(), selectedName, '(pick a sensor)');
+}
+
+function fillNameOptions(select, available, selectedName, emptyLabel) {
+  select.replaceChildren(new Option(emptyLabel, ''));
   const names = available.includes(selectedName) || !selectedName ? available : [selectedName, ...available];
   for (const name of names) select.add(new Option(name, name));
   select.value = selectedName;
-  return select;
 }
 
 function numberInput(value, label) {
@@ -53,13 +69,13 @@ function showSensors(sensors) {
   table.replaceChildren();
   byId('addSensorButton').disabled = sensors.length >= MAX_SENSORS;
   if (sensors.length === 0) return;
-  tableHeader(table, ['Sensor', 'Start C', 'Full C', '']);
+  tableHeader(table, ['Sensor', 'Start at (°C)', 'Full fart at (°C)', '']);
   sensors.forEach((sensor, index) => {
     const name = 'Sensor ' + (index + 1);
     const row = table.insertRow();
     row.insertCell().append(sensorSelect(sensor.name, name));
-    row.insertCell().append(numberInput(sensor.start_celsius, name + ' start C'));
-    row.insertCell().append(numberInput(sensor.full_celsius, name + ' full C'));
+    row.insertCell().append(numberInput(sensor.start_celsius, name + ' start at (°C)'));
+    row.insertCell().append(numberInput(sensor.full_celsius, name + ' full fart at (°C)'));
     actionCell(
       row,
       removeButton('Remove ' + name.toLowerCase(), true, () => removeSensor(index)),
@@ -114,8 +130,10 @@ function showSensorsMessage(text, isError) {
 function forgetSensors(reason) {
   startSensorScan();
   keepAvailableSensors([]);
+  keepAvailableHeaters([]);
   showSuggestedSensors([]);
   showSensors(sensorRowValues());
+  refreshChamberSensors();
   showSensorsMessage(reason, false);
 }
 
@@ -131,10 +149,19 @@ async function scanSensors() {
   const { answer, failure } = await readPrinterSensors(host, port);
   if (!isLatestSensorScan(scan)) return;
   keepAvailableSensors(answer.sensors);
+  keepAvailableHeaters(answer.heaters);
   showSuggestedSensors(answer.suggested);
   showSensors(sensorRowValues());
+  refreshChamberSensors();
   if (failure) return showSensorsMessage("Could not read the printer's sensors: " + failure.message, true);
+  if (answer.template && sensorRows().length === 0) return useTemplateSensors(answer.template);
   showSensorsMessage(sensorsFoundText(answer.sensors, answer.suggested), false);
+}
+
+// A known printer model: its sensors are the suggested ones. Only an empty list is filled.
+function useTemplateSensors(templateName) {
+  showSensors(suggestedSensors());
+  showSensorsMessage(templateName + ' sensors filled in. Press Save fans to keep them.', false);
 }
 
 // A failed read still fills the lists: empty, next to the reason.

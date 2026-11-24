@@ -43,6 +43,13 @@ std::string readWholeNumber(JsonVariantConst field, const char* name, int minimu
   return "";
 }
 
+std::string readFlag(JsonVariantConst field, const char* name, bool& target) {
+  if (field.isNull()) return "";
+  if (!field.is<bool>()) return std::string(name) + " must be true or false";
+  target = field.as<bool>();
+  return "";
+}
+
 // Required: a sensor entry is always sent whole.
 std::string readCelsius(JsonVariantConst field, const char* name, float& target) {
   if (!field.is<float>()) return std::string(name) + " must be a number";
@@ -141,19 +148,34 @@ std::string patchWifi(JsonVariantConst wifi, WifiSettings& target) {
   return patchStaticIp(wifi["static_ip"], target.staticIp);
 }
 
+std::string readAccessPointSsid(JsonVariantConst field, std::string& target) {
+  const std::string error = readText(field, "access_point ssid", kMaxSsidLength, target);
+  if (!error.empty()) return error;
+  if (std::any_of(target.begin(), target.end(), isControlCharacter))
+    return "access_point ssid must not hold tabs, line breaks or other control characters";
+  // The page trims the name: a saved name with outer spaces would change on the next page save.
+  if (hasOuterSpace(target)) return "access_point ssid must not start or end with a space";
+  return "";
+}
+
+std::string readAccessPointPassword(JsonVariantConst field, std::string& target) {
+  const std::string error = readText(field, "access_point password", kMaxPassphraseLength, target);
+  if (!error.empty()) return error;
+  return checkAccessPointPassword(target);
+}
+
 std::string patchAccessPoint(JsonVariantConst accessPoint, AccessPointSettings& target) {
   if (accessPoint.isNull()) return "";
   if (!accessPoint.is<JsonObjectConst>()) return "access_point must be an object";
-  const std::string ssidError = readText(accessPoint["ssid"], "access_point ssid", kMaxSsidLength, target.ssid);
-  if (!ssidError.empty()) return ssidError;
-  if (std::any_of(target.ssid.begin(), target.ssid.end(), isControlCharacter))
-    return "access_point ssid must not hold tabs, line breaks or other control characters";
-  // The page trims the name: a saved name with outer spaces would change on the next page save.
-  if (hasOuterSpace(target.ssid)) return "access_point ssid must not start or end with a space";
-  const std::string passwordError =
-      readText(accessPoint["password"], "access_point password", kMaxPassphraseLength, target.password);
-  if (!passwordError.empty()) return passwordError;
-  return checkAccessPointPassword(target.password);
+  const std::string errors[] = {
+      readAccessPointSsid(accessPoint["ssid"], target.ssid),
+      readAccessPointPassword(accessPoint["password"], target.password),
+      readFlag(accessPoint["always_on"], "access_point always_on", target.alwaysOn),
+  };
+  for (const std::string& error : errors) {
+    if (!error.empty()) return error;
+  }
+  return "";
 }
 
 std::string patchHostname(JsonVariantConst hostname, std::string& target) {
@@ -208,15 +230,8 @@ std::string patchWatchedSensors(JsonVariantConst sensors, std::vector<WatchedSen
   return "";
 }
 
-bool isFanCapablePin(int pin) {
-  for (const uint8_t capablePin : kFanCapablePins) {
-    if (pin == capablePin) return true;
-  }
-  return false;
-}
-
 std::string fanCapablePinsText() {
-  const size_t pinCount = kFanCapablePins.size();
+  const size_t pinCount = std::size(kFanCapablePins);
   std::string text = "GPIO " + std::to_string(kFanCapablePins[0]);
   for (size_t index = 1; index + 1 < pinCount; ++index) text += ", " + std::to_string(kFanCapablePins[index]);
   return text + " or " + std::to_string(kFanCapablePins[pinCount - 1]);
@@ -226,7 +241,7 @@ std::string fanCapablePinsText() {
 std::string readPin(JsonVariantConst field, const char* name, uint8_t& target) {
   if (!field.is<int>()) return std::string(name) + " must be a whole number";
   const int pin = field.as<int>();
-  if (!isFanCapablePin(pin)) return std::string(name) + " must be " + fanCapablePinsText();
+  if (pin < 0 || pin > 255 || !isFanCapablePin(static_cast<uint8_t>(pin))) return std::string(name) + " must be " + fanCapablePinsText();
   target = static_cast<uint8_t>(pin);
   return "";
 }
@@ -280,8 +295,46 @@ std::string patchMode(JsonVariantConst mode, FanMode& target) {
   const std::string error = readText(mode, "mode", 16, modeName);
   if (!error.empty()) return error;
   const auto parsedMode = parseFanMode(modeName);
-  if (!parsedMode) return "mode must be off, manual, heater or auto";
+  if (!parsedMode) return "mode must be off, manual or auto";
   target = *parsedMode;
+  return "";
+}
+
+std::string readChamberStart(JsonVariantConst field, float& target) {
+  if (field.isNull()) return "";
+  return readCelsius(field, "hot_chamber start_celsius", target);
+}
+
+// Firmware before the thermometer and heater split saved one "sensor" that did both jobs: it was
+// checked as a heater and its temperature against start_celsius. Dropping it would reject the
+// whole saved settings and boot on the defaults.
+std::string readOldChamberSensor(JsonVariantConst hotChamber, HotChamberSettings& target) {
+  const bool hasNewNames = !hotChamber["thermometer"].isNull() || !hotChamber["heater"].isNull();
+  if (hasNewNames || hotChamber["sensor"].isNull()) return "";
+  std::string sensorName;
+  const std::string error = readText(hotChamber["sensor"], "hot_chamber sensor", kMaxSensorNameLength, sensorName);
+  if (!error.empty()) return error;
+  target.thermometerName = sensorName;
+  target.heaterName = sensorName;
+  return "";
+}
+
+std::string patchHotChamber(JsonVariantConst hotChamber, HotChamberSettings& target) {
+  if (hotChamber.isNull()) return "";
+  if (!hotChamber.is<JsonObjectConst>()) return "hot_chamber must be an object";
+  const std::string errors[] = {
+      readFlag(hotChamber["enabled"], "hot_chamber enabled", target.enabled),
+      readText(hotChamber["thermometer"], "hot_chamber thermometer", kMaxSensorNameLength, target.thermometerName),
+      readText(hotChamber["heater"], "hot_chamber heater", kMaxSensorNameLength, target.heaterName),
+      readOldChamberSensor(hotChamber, target),
+      readChamberStart(hotChamber["start_celsius"], target.startCelsius),
+      readWholeNumber(hotChamber["percent"], "hot_chamber percent", 1, 100, target.percent),
+  };
+  for (const std::string& error : errors) {
+    if (!error.empty()) return error;
+  }
+  if (target.enabled && target.thermometerName.empty() && target.heaterName.empty())
+    return "hot_chamber needs a thermometer, a heater, or both";
   return "";
 }
 
@@ -291,9 +344,8 @@ std::string patchCooling(JsonVariantConst cooling, CoolingSettings& target) {
   const std::string errors[] = {
       patchMode(cooling["mode"], target.mode),
       readWholeNumber(cooling["manual_percent"], "manual_percent", 0, 100, target.manualPercent),
-      readWholeNumber(cooling["heater_percent"], "heater_percent", 0, 100, target.heaterPercent),
-      readWholeNumber(cooling["minimum_running_percent"], "minimum_running_percent", 1, 100,
-                      target.minimumRunningPercent),
+      readWholeNumber(cooling["auto_start_percent"], "auto_start_percent", 1, 100, target.autoStartPercent),
+      patchHotChamber(cooling["hot_chamber"], target.hotChamber),
       patchWatchedSensors(cooling["sensors"], target.watchedSensors),
   };
   for (const std::string& error : errors) {
@@ -353,14 +405,23 @@ void encodeWifi(JsonObject wifi, const WifiSettings& settings, SecretHandling se
 
 void encodeAccessPoint(JsonObject accessPoint, const AccessPointSettings& settings, SecretHandling secrets) {
   accessPoint["ssid"] = settings.ssid;
+  accessPoint["always_on"] = settings.alwaysOn;
   if (secrets == SecretHandling::Include) accessPoint["password"] = settings.password;
+}
+
+void encodeHotChamber(JsonObject hotChamber, const HotChamberSettings& settings) {
+  hotChamber["enabled"] = settings.enabled;
+  hotChamber["thermometer"] = settings.thermometerName;
+  hotChamber["heater"] = settings.heaterName;
+  hotChamber["start_celsius"] = settings.startCelsius;
+  hotChamber["percent"] = settings.percent;
 }
 
 void encodeCooling(JsonObject cooling, const CoolingSettings& settings) {
   cooling["mode"] = fanModeName(settings.mode);
   cooling["manual_percent"] = settings.manualPercent;
-  cooling["heater_percent"] = settings.heaterPercent;
-  cooling["minimum_running_percent"] = settings.minimumRunningPercent;
+  cooling["auto_start_percent"] = settings.autoStartPercent;
+  encodeHotChamber(cooling["hot_chamber"].to<JsonObject>(), settings.hotChamber);
   JsonArray sensors = cooling["sensors"].to<JsonArray>();
   for (const WatchedSensor& watched : settings.watchedSensors) {
     JsonObject sensor = sensors.add<JsonObject>();

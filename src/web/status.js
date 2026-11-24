@@ -3,7 +3,13 @@ function isOnHomeWifi() {
   return document.body.dataset.homeWifi === 'true';
 }
 
-function statusRows(status) {
+function fanReading(fan) {
+  if (fan.rpm === null) return 'no tach';
+  if (fan.stalled) return fan.rpm + ' rpm: not spinning properly, check it (stuck, or a wire disconnected)';
+  return fan.rpm + ' rpm';
+}
+
+function statusRows(status, hostname) {
   const printer = status.printer;
   const station = status.wifi.station;
   const accessPoint = status.wifi.access_point;
@@ -11,11 +17,13 @@ function statusRows(status) {
     ['Fan speed', status.duty_percent + '% (' + status.reason + ')'],
     ['Mode', status.mode + (status.mode === 'manual' ? ' ' + status.manual_percent + '%' : '')],
   ];
-  for (const fan of status.fans) rows.push(['Fan ' + fan.id, (fan.rpm === null ? 'no tach' : fan.rpm + ' rpm') + (fan.stalled ? ' STALLED' : '')]);
+  for (const fan of status.fans) rows.push(['Fan ' + fan.id, fanReading(fan)]);
   rows.push(['Printer', printer.connected ? 'connected to ' + printerLabel(printer) : 'not connected ' + printer.error]);
   rows.push(['Heaters on', printer.active_heaters.join(', ') || 'none']);
   for (const sensor of printer.sensors) rows.push([sensor.name, sensor.celsius === null ? 'no reading' : sensor.celsius.toFixed(1) + ' C']);
   rows.push(['Home WiFi', station.connected ? station.ssid + ' ' + station.ip + ' (' + station.rssi + ' dBm)' : 'not connected']);
+  // Empty until the settings load: the status answer does not carry the name.
+  if (hostname) rows.push(['Device name', hostname + '.local']);
   if (accessPoint.on) rows.push(['Recovery WiFi', accessPoint.ssid + ' ' + accessPoint.ip]);
   rows.push(['Firmware', status.firmware]);
   return rows;
@@ -35,7 +43,7 @@ function showStatus(status, isAboutSavedPrinter) {
   if (isAboutSavedPrinter) showPrinterPart(status.printer);
   const table = byId('status');
   table.replaceChildren();
-  for (const [name, value] of statusRows(status)) {
+  for (const [name, value] of statusRows(status, savedHostname())) {
     const row = table.insertRow();
     row.insertCell().textContent = name;
     row.insertCell().textContent = value;

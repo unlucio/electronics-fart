@@ -4,6 +4,10 @@
 
 namespace {
 
+static_assert(isFanCapablePin(kDefaultFanPwmPin) && isFanCapablePin(kDefaultFanTachPin) &&
+                  kDefaultFanPwmPin != kDefaultFanTachPin,
+              "the default fan pins in device_config.h must be two different pins of kFanCapablePins");
+
 bool isMoonrakerHostCharacter(char character) {
   const bool isLetter = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
   const bool isDigit = character >= '0' && character <= '9';
@@ -17,7 +21,7 @@ bool operator==(const FanPins& left, const FanPins& right) {
 }
 
 bool operator==(const AccessPointSettings& left, const AccessPointSettings& right) {
-  return left.ssid == right.ssid && left.password == right.password;
+  return left.ssid == right.ssid && left.password == right.password && left.alwaysOn == right.alwaysOn;
 }
 
 bool operator!=(const AccessPointSettings& left, const AccessPointSettings& right) { return !(left == right); }
@@ -27,11 +31,11 @@ DeviceSettings defaultDeviceSettings() {
       {"", "", std::nullopt},
       "electronics-fart",
       // Documented in the README.
-      {"", "electronicsfart"},
+      {"", "electronicsfart", false},
       {"", 7125},
       // No sensors: each printer names its own, picked in the portal.
-      {FanMode::Auto, 50, 60, 20, {}},
-      {{5, 4}},
+      {FanMode::Auto, 50, 20, {false, "", "", 45.0f, 60}, {}},
+      {{kDefaultFanPwmPin, kDefaultFanTachPin}},
   };
 }
 

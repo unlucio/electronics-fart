@@ -3,11 +3,14 @@ const RECOVERY_PASSWORD = /^[ -~]{8,63}$/;
 
 // The saved recovery WiFi: Close puts it back in the form. Empty until the settings load.
 function savedAccessPoint() {
-  return { ssid: byId('accessPointFields').dataset.savedSsid || '' };
+  const fields = byId('accessPointFields');
+  return { ssid: fields.dataset.savedSsid || '', always_on: fields.dataset.savedAlwaysOn === 'true' };
 }
 
 function keepSavedAccessPoint(accessPoint) {
-  byId('accessPointFields').dataset.savedSsid = accessPoint.ssid;
+  const fields = byId('accessPointFields');
+  fields.dataset.savedSsid = accessPoint.ssid;
+  fields.dataset.savedAlwaysOn = String(accessPoint.always_on);
 }
 
 // The recovery WiFi name made from the MAC, used when no name is saved. The name field shows it
@@ -27,6 +30,27 @@ function changeAccessPoint() {
   showMessage('accessPointMessage', '', false);
   showAccessPointForm(true);
   byId('accessPointSsid').focus();
+  loadAccessPointPassword();
+}
+
+// /api/config leaves the recovery password out, the backup has it. A password typed before the
+// answer arrives is kept. An answer arriving after the form was filled again is stale.
+async function loadAccessPointPassword() {
+  const field = byId('accessPointPassword');
+  const load = countUp(field, 'passwordLoads');
+  try {
+    const settings = await getJson('/api/backup');
+    if (isStalePasswordLoad(load)) return;
+    field.dataset.savedPassword = settings.access_point.password;
+    if (!field.value) field.value = settings.access_point.password;
+  } catch (error) {
+    if (isStalePasswordLoad(load)) return;
+    showMessage('accessPointMessage', 'Could not load the saved password: ' + error.message, true);
+  }
+}
+
+function isStalePasswordLoad(load) {
+  return countOf(byId('accessPointPassword'), 'passwordLoads') !== load;
 }
 
 // Typed changes are dropped: a later Save must not send them.
@@ -39,7 +63,11 @@ function closeAccessPoint() {
 
 function fillAccessPoint(accessPoint) {
   byId('accessPointSsid').value = accessPoint.ssid;
-  byId('accessPointPassword').value = '';
+  byId('accessPointAlwaysOn').checked = accessPoint.always_on;
+  const passwordField = byId('accessPointPassword');
+  passwordField.value = '';
+  delete passwordField.dataset.savedPassword;
+  countUp(passwordField, 'passwordLoads');
   hidePassword('showAccessPointPasswordButton');
   showAccessPointSummary();
 }
@@ -50,15 +78,19 @@ function showDefaultAccessPointName(accessPoint) {
 }
 
 function showAccessPointSummary() {
-  byId('accessPointSummaryText').textContent = 'Name: ' + (savedAccessPoint().ssid || defaultAccessPointName());
+  const saved = savedAccessPoint();
+  const alwaysOn = saved.always_on ? ', on all the time' : '';
+  byId('accessPointSummaryText').textContent = 'Name: ' + (saved.ssid || defaultAccessPointName()) + alwaysOn;
 }
 
-// An empty password field keeps the saved password. The device counts the name in UTF-8 bytes.
+// An empty or unchanged password field keeps the saved password. The device counts the name in
+// UTF-8 bytes.
 function readAccessPoint() {
-  const accessPoint = { ssid: byId('accessPointSsid').value.trim() };
+  const accessPoint = { ssid: byId('accessPointSsid').value.trim(), always_on: byId('accessPointAlwaysOn').checked };
   if (new TextEncoder().encode(accessPoint.ssid).length > 32) throw new Error('Recovery WiFi name is too long: at most 32 bytes, fewer with accents or symbols');
-  const password = byId('accessPointPassword').value;
-  if (!password) return accessPoint;
+  const passwordField = byId('accessPointPassword');
+  const password = passwordField.value;
+  if (!password || password === passwordField.dataset.savedPassword) return accessPoint;
   if (!RECOVERY_PASSWORD.test(password)) throw new Error('Recovery WiFi password must be 8 to 63 characters: English letters, digits, spaces or symbols, no accents');
   accessPoint.password = password;
   return accessPoint;
@@ -68,7 +100,8 @@ function accessPointSavedText(accessPoint, restarting) {
   if (!restarting) return 'Already saved.';
   const name = accessPoint.ssid || defaultAccessPointName();
   const password = accessPoint.password ? ' with the new password' : '';
-  return 'Saved. The device restarts now. From now on, the recovery WiFi is ' + name + password + '.';
+  const alwaysOn = accessPoint.always_on ? ', on all the time' : ', on only when the home WiFi is lost';
+  return 'Saved. The device restarts now. From now on, the recovery WiFi is ' + name + password + alwaysOn + '.';
 }
 
 // The first save restarts the device: a second click would fail and hide that the save worked.

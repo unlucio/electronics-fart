@@ -11,8 +11,8 @@ StatusReport sampleReport() {
   PrinterReport printer{true, 3u, "", {"heater_generic panda_breath"},
                         {{"temperature_sensor Rockchip", 51.5f}, {"tmc2240 stepper_x", std::nullopt}},
                         {"temperature_sensor Rockchip", "tmc2240 stepper_x"}, "Workshop U1"};
-  WifiReport wifi{true, "home", "192.0.2.10", -60, false, "fan box", "electronics-fart-cc88", "192.168.4.1", 0};
-  return {FIRMWARE_VERSION, 42, FanMode::Auto, 50, {35, CoolingReason::TemperatureCurve, {true}},
+  WifiReport wifi{true, "home", "192.0.2.10", -60, false, "fan box", "electronics-fart-cc88", "192.168.69.2", 0};
+  return {FIRMWARE_VERSION, 42, FanMode::Auto, 50, {35, CoolingReason::TemperatureCurve, {true, false}},
           {{900, false}, {0, true}, {std::nullopt, false}}, printer, wifi};
 }
 
@@ -69,11 +69,19 @@ void test_printers_found_body() {
 
 void test_printer_sensors_body() {
   TEST_ASSERT_EQUAL_STRING(
-      R"({"sensors":["temperature_sensor Rockchip","tmc2240 stepper_x"],)"
-      R"("suggested":[{"name":"tmc2240 stepper_x","start_celsius":60,"full_celsius":90.5}]})",
-      printerSensorsBody({"temperature_sensor Rockchip", "tmc2240 stepper_x"}, {{"tmc2240 stepper_x", {60.0f, 90.5f}}})
+      R"({"sensors":["temperature_sensor Rockchip","tmc2240 stepper_x"],"heaters":["heater_generic panda_breath"],)"
+      R"("suggested":[{"name":"tmc2240 stepper_x","start_celsius":60,"full_celsius":90.5}],"template":null})",
+      printerSensorsBody({"temperature_sensor Rockchip", "tmc2240 stepper_x"}, {"heater_generic panda_breath"},
+                         {{"tmc2240 stepper_x", {60.0f, 90.5f}}}, std::nullopt)
           .c_str());
-  TEST_ASSERT_EQUAL_STRING(R"({"sensors":[],"suggested":[]})", printerSensorsBody({}, {}).c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"sensors":[],"heaters":[],"suggested":[],"template":null})",
+                           printerSensorsBody({}, {}, {}, std::nullopt).c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"sensors":[],"heaters":[],"suggested":[],"template":"Snapmaker U1"})",
+                           printerSensorsBody({}, {}, {}, std::string("Snapmaker U1")).c_str());
+}
+
+void test_board_body_lists_the_fan_pins() {
+  TEST_ASSERT_EQUAL_STRING(R"({"fan_pins":[0,1,2,3,4,5,6,7,8,9]})", boardBody().c_str());
 }
 
 void test_wifi_networks_body() {
@@ -90,9 +98,9 @@ void test_control_sets_mode_and_speed() {
 }
 
 void test_control_keeps_absent_fields() {
-  const ControlRequestResult result = applyControlRequest(FanMode::Heater, 40, R"({})");
+  const ControlRequestResult result = applyControlRequest(FanMode::Off, 40, R"({})");
   TEST_ASSERT_TRUE(result.accepted);
-  TEST_ASSERT_TRUE(result.mode == FanMode::Heater);
+  TEST_ASSERT_TRUE(result.mode == FanMode::Off);
   TEST_ASSERT_EQUAL(40, result.manualPercent);
 }
 
@@ -139,6 +147,7 @@ int main() {
   RUN_TEST(test_error_body_escapes_message);
   RUN_TEST(test_answer_bodies);
   RUN_TEST(test_printer_sensors_body);
+  RUN_TEST(test_board_body_lists_the_fan_pins);
   RUN_TEST(test_wifi_networks_body);
   return UNITY_END();
 }
