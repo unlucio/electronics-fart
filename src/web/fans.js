@@ -60,9 +60,16 @@ function pinsOfFan(fan) {
   return [fan.pwm_pin, fan.tach_pin];
 }
 
+// kBlueLedPin in device_config.h: the device refuses a fan on it while Board LED is blue.
+const BLUE_LED_PIN = 8;
+
+function ledPins() {
+  return byId('boardLed').value === 'blue' ? [BLUE_LED_PIN] : [];
+}
+
 // Undefined when every pin is taken: each fan needs a PWM pin of its own.
 function firstFreePin(fans) {
-  const used = fans.flatMap(pinsOfFan);
+  const used = [...fans.flatMap(pinsOfFan), ...ledPins()];
   for (const pin of fanPins()) {
     if (!used.includes(pin)) return pin;
   }
@@ -95,6 +102,7 @@ function readFans() {
       sensors: readSensors(),
     },
     fans: fanRowValues(),
+    board_led: byId('boardLed').value,
   };
 }
 

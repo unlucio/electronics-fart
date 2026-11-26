@@ -24,6 +24,9 @@ struct PortalHooks {
   std::function<ApiAnswer(const std::string& host, const std::string& portText)> printerSensors;
   // Slow: holds the loop task for about 4 seconds.
   std::function<ApiAnswer()> wifiNetworks;
+  // Slow: holds the loop task up to about 8 seconds, longer for a name that does not resolve
+  // (see testMqttBroker()).
+  std::function<ApiAnswer(const std::string& requestBody)> testMqtt;
   // Called once an uploaded firmware is written and set to boot. The answer goes out after it.
   std::function<void()> firmwareInstalled;
 };

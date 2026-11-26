@@ -57,6 +57,12 @@ void encodeWifi(JsonObject wifi, const WifiReport& report) {
   accessPoint["clients"] = report.accessPointClients;
 }
 
+void encodeMqtt(JsonObject mqtt, const MqttReport& report) {
+  mqtt["on"] = report.on;
+  mqtt["connected"] = report.connected;
+  mqtt["error"] = report.error;
+}
+
 }  // namespace
 
 std::string encodeStatusReport(const StatusReport& report) {
@@ -70,6 +76,7 @@ std::string encodeStatusReport(const StatusReport& report) {
   encodeFans(document["fans"].to<JsonArray>(), report.fans);
   encodePrinter(document["printer"].to<JsonObject>(), report.printer);
   encodeWifi(document["wifi"].to<JsonObject>(), report.wifi);
+  encodeMqtt(document["mqtt"].to<JsonObject>(), report.mqtt);
 
   std::string encoded;
   serializeJson(document, encoded);

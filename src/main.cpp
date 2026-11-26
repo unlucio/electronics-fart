@@ -13,6 +13,7 @@
 #include "fan_driver.h"
 #include "fan_tach.h"
 #include "moonraker_reader.h"
+#include "mqtt_link.h"
 #include "network_link.h"
 #include "printer_address.h"
 #include "printer_link.h"
@@ -22,6 +23,7 @@
 #include "sensor_suggestions.h"
 #include "settings_codec.h"
 #include "settings_store.h"
+#include "status_led.h"
 #include "status_report.h"
 #include "web_portal.h"
 
@@ -35,7 +37,7 @@ constexpr UBaseType_t kCoolingPriority = 2;
 constexpr uint32_t kRestartDelayMs = 1000;
 
 // Guards the state below: the cooling task and the portal (loop task) both use it.
-// Lock order: stateLock, then the printer poller's lock.
+// Lock order: stateLock, then the printer poller's or the MQTT link's lock.
 std::mutex stateLock;
 DeviceSettings settings;
 // The mode and manual speed in use now. /api/control changes them without saving.
@@ -130,8 +132,23 @@ std::string statusBody() {
   // esp_timer does not wrap after 49 days like millis().
   const uint32_t uptimeSeconds = esp_timer_get_time() / 1000000;
   const StatusReport report{FIRMWARE_VERSION, uptimeSeconds, runningMode, runningManualPercent, lastDecision,
-                            fans, printerReport(printer, millis()), wifiReport()};
+                            fans, printerReport(printer, millis()), wifiReport(), mqttReport()};
   return encodeStatusReport(report);
+}
+
+MqttReading mqttReading() {
+  const PrinterSnapshot printer = printerSnapshot();
+  std::lock_guard<std::mutex> guard(stateLock);
+  std::vector<MqttFanReading> fans;
+  for (uint8_t fanIndex = 0; fanIndex < fanRpm.size(); ++fanIndex) fans.push_back({fanRpm[fanIndex], stallWatches[fanIndex].stalled});
+  return {lastDecision.dutyPercent, runningMode, lastDecision.reason, isPrinterLinkFresh(printer.history, millis()),
+          fans, printer.sensors};
+}
+
+std::vector<bool> fanHasTach(const std::vector<FanPins>& fans) {
+  std::vector<bool> hasTach;
+  for (const FanPins& fan : fans) hasTach.push_back(fan.tachPin.has_value());
+  return hasTach;
 }
 
 std::string settingsBody() {
@@ -162,6 +179,7 @@ ApiAnswer changeSettings(const std::string& requestBody) {
   followSavedCooling(settings.cooling, patch.settings.cooling);
   settings = patch.settings;
   setPrinterTarget(printerTargetFrom(settings));
+  setMqttTarget(settings.mqtt, watchedObjectNames(settings.cooling));
   // Read after the target change: a new address must not be driven by the old printer.
   const PrinterSnapshot printer = printerSnapshot();
   decideAndDrive(printer, millis());
@@ -218,6 +236,20 @@ ApiAnswer wifiNetworks() {
   return {200, wifiNetworksBody(*networks)};
 }
 
+MqttSettings savedMqtt() {
+  std::lock_guard<std::mutex> guard(stateLock);
+  return settings.mqtt;
+}
+
+// Runs on the loop task without stateLock, like printers().
+ApiAnswer testMqtt(const std::string& requestBody) {
+  const MqttTestResult request = readMqttTest(savedMqtt(), requestBody);
+  if (!request.accepted) return {400, errorBody(request.error)};
+  const std::string error = testMqttBroker(request.broker);
+  if (!error.empty()) return {502, errorBody(error)};
+  return {200, mqttTestPassedBody()};
+}
+
 void restartWhenDue(uint32_t nowMs) {
   if (!restartAtMs) return;
   if (static_cast<int32_t>(nowMs - *restartAtMs) < 0) return;
@@ -242,9 +274,12 @@ void setup() {
   runningManualPercent = settings.cooling.manualPercent;
   Serial.printf("electronics fart %s, mode %s\n", FIRMWARE_VERSION, fanModeName(runningMode));
 
+  beginStatusLed(settings.boardLed);
   beginNetwork(settings);
   beginPrinterPoller(printerTargetFrom(settings));
-  beginPortal({statusBody, settingsBody, backupBody, changeSettings, control, printers, printerSensors, wifiNetworks, scheduleRestart});
+  setMqttTarget(settings.mqtt, watchedObjectNames(settings.cooling));
+  beginMqttLink(settings.hostname, fanHasTach(settings.fans), mqttReading);
+  beginPortal({statusBody, settingsBody, backupBody, changeSettings, control, printers, printerSensors, wifiNetworks, testMqtt, scheduleRestart});
   beginCooling();
 }
 

@@ -107,6 +107,40 @@
               </div>
             </div>
             <p id="printerSavedMessage"></p>
+            <h3>MQTT</h3>
+            <p class="note">Sends the fan speed, mode and reason, the fans, the printer link and the temperatures to an MQTT broker, for Home Assistant. Home Assistant only reads them, it cannot change anything here. Leave the address empty to turn it off.</p>
+            <div id="mqttSummary" class="summary" hidden>
+              <span id="mqttSummaryText"></span>
+              <div class="actions">
+                <button id="disconnectMqttButton" class="secondary" type="button" aria-label="Disconnect MQTT and remove the saved broker" hidden>Disconnect</button>
+                <button id="changeMqttButton" class="secondary" type="button" aria-controls="mqttFields" aria-expanded="false">Change</button>
+              </div>
+            </div>
+            <div id="mqttFields" hidden>
+              <div class="row">
+                <div><label for="mqttHost">Broker address</label><input id="mqttHost" maxlength="64" autocapitalize="none" spellcheck="false" /></div>
+                <div><label for="mqttPort">Broker port</label><input id="mqttPort" type="number" min="1" max="65535" /></div>
+              </div>
+              <label for="mqttUser">User, empty for none</label>
+              <input id="mqttUser" maxlength="64" autocapitalize="none" spellcheck="false" autocomplete="off" />
+              <label for="mqttPassword">Password, used only with a user</label>
+              <div class="row secret">
+                <input id="mqttPassword" type="password" maxlength="64" placeholder="leave empty to keep it" autocomplete="new-password" />
+                <button id="showMqttPasswordButton" class="secondary" type="button" aria-label="Show MQTT password" aria-pressed="false" aria-controls="mqttPassword">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                    <line class="slash" x1="3" y1="3" x2="21" y2="21" />
+                  </svg>
+                </button>
+              </div>
+              <div class="actions">
+                <button id="saveMqttButton">Save MQTT</button>
+                <button id="testMqttButton" class="secondary" type="button" aria-label="Test the MQTT connection without saving">Test</button>
+                <button id="closeMqttButton" class="secondary" type="button" aria-label="Close the MQTT form">Close</button>
+              </div>
+            </div>
+            <p id="mqttMessage" aria-live="polite"></p>
             <h3>Recovery WiFi</h3>
             <p class="note">The device's own WiFi, opened when the home WiFi is lost, or all the time if ticked below. Keep its password: without it, nobody can join.</p>
             <div id="accessPointSummary" class="summary" hidden>
@@ -198,9 +232,15 @@
             </div>
             <div class="panel">
             <h3>Fans</h3>
-            <p class="note">All fans get the same speed. A fan change restarts the device.</p>
+            <p class="note">All fans get the same speed. A fan or Board LED change restarts the device.</p>
             <table id="fans"></table>
             <button id="addFanButton" class="secondary" type="button">+ Add fan</button>
+            <label for="boardLed">Board LED (shows the connections)</label>
+            <select id="boardLed">
+              <option value="rgb">RGB on GPIO10 (ESP32-C3-Zero)</option>
+              <option value="blue">Blue on GPIO8 (ESP32-C3 SuperMini)</option>
+              <option value="none">None</option>
+            </select>
             <button id="saveFansButton">Save fans</button>
             <p id="fansMessage"></p>
             </div>
@@ -216,6 +256,7 @@
     <script src="/device-name.js"></script>
     <script src="/printer.js"></script>
     <script src="/recovery-wifi.js"></script>
+    <script src="/mqtt.js"></script>
     <script src="/sensors.js"></script>
     <script src="/hot-chamber.js"></script>
     <script src="/fans.js"></script>

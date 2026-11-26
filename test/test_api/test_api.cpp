@@ -13,7 +13,7 @@ StatusReport sampleReport() {
                         {"temperature_sensor Rockchip", "tmc2240 stepper_x"}, "Workshop U1"};
   WifiReport wifi{true, "home", "192.0.2.10", -60, false, "fan box", "electronics-fart-cc88", "192.168.69.2", 0};
   return {FIRMWARE_VERSION, 42, FanMode::Auto, 50, {35, CoolingReason::TemperatureCurve, {true, false}},
-          {{900, false}, {0, true}, {std::nullopt, false}}, printer, wifi};
+          {{900, false}, {0, true}, {std::nullopt, false}}, printer, wifi, {true, false, "wrong user or password"}};
 }
 
 }  // namespace
@@ -41,6 +41,26 @@ void test_status_report_fields() {
   TEST_ASSERT_EQUAL_STRING("fan box", document["wifi"]["access_point"]["ssid"]);
   TEST_ASSERT_EQUAL_STRING("electronics-fart-cc88", document["wifi"]["access_point"]["default_ssid"]);
   TEST_ASSERT_EQUAL_STRING("Workshop U1", document["printer"]["name"]);
+}
+
+void test_status_report_mqtt() {
+  const std::string encoded = encodeStatusReport(sampleReport());
+  TEST_ASSERT_NOT_EQUAL(std::string::npos,
+                        encoded.find(R"("mqtt":{"on":true,"connected":false,"error":"wrong user or password"})"));
+}
+
+void test_status_report_mqtt_connected() {
+  StatusReport report = sampleReport();
+  report.mqtt = {true, true, ""};
+  TEST_ASSERT_NOT_EQUAL(std::string::npos,
+                        encodeStatusReport(report).find(R"("mqtt":{"on":true,"connected":true,"error":""})"));
+}
+
+void test_status_report_mqtt_off() {
+  StatusReport report = sampleReport();
+  report.mqtt = {false, false, ""};
+  TEST_ASSERT_NOT_EQUAL(std::string::npos,
+                        encodeStatusReport(report).find(R"("mqtt":{"on":false,"connected":false,"error":""})"));
 }
 
 void test_status_report_without_printer_name() {
@@ -132,6 +152,7 @@ void test_answer_bodies() {
   TEST_ASSERT_EQUAL_STRING(R"({"mode":"manual","manual_percent":70})",
                            controlAcceptedBody(FanMode::Manual, 70).c_str());
   TEST_ASSERT_EQUAL_STRING(R"({"updated":true,"restarting":true})", firmwareAcceptedBody().c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"connected":true})", mqttTestPassedBody().c_str());
 }
 
 int main() {
@@ -139,6 +160,9 @@ int main() {
   RUN_TEST(test_status_report_fields);
   RUN_TEST(test_status_report_before_first_reading);
   RUN_TEST(test_status_report_without_printer_name);
+  RUN_TEST(test_status_report_mqtt);
+  RUN_TEST(test_status_report_mqtt_connected);
+  RUN_TEST(test_status_report_mqtt_off);
   RUN_TEST(test_printers_found_body);
   RUN_TEST(test_control_sets_mode_and_speed);
   RUN_TEST(test_control_keeps_absent_fields);

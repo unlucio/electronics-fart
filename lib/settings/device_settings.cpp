@@ -7,6 +7,7 @@ namespace {
 static_assert(isFanCapablePin(kDefaultFanPwmPin) && isFanCapablePin(kDefaultFanTachPin) &&
                   kDefaultFanPwmPin != kDefaultFanTachPin,
               "the default fan pins in device_config.h must be two different pins of kFanCapablePins");
+static_assert(!isFanCapablePin(kRgbLedPin), "kRgbLedPin in device_config.h must not be in kFanCapablePins");
 
 bool isMoonrakerHostCharacter(char character) {
   const bool isLetter = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
@@ -26,6 +27,13 @@ bool operator==(const AccessPointSettings& left, const AccessPointSettings& righ
 
 bool operator!=(const AccessPointSettings& left, const AccessPointSettings& right) { return !(left == right); }
 
+bool operator==(const MqttSettings& left, const MqttSettings& right) {
+  return left.host == right.host && left.port == right.port && left.user == right.user &&
+         left.password == right.password;
+}
+
+bool operator!=(const MqttSettings& left, const MqttSettings& right) { return !(left == right); }
+
 DeviceSettings defaultDeviceSettings() {
   return {
       {"", "", std::nullopt},
@@ -33,9 +41,13 @@ DeviceSettings defaultDeviceSettings() {
       // Documented in the README.
       {"", "electronicsfart", false},
       {"", 7125},
+      // 1883 is the standard MQTT port without TLS.
+      {"", 1883, "", ""},
       // No sensors: each printer names its own, picked in the portal.
       {FanMode::Auto, 50, 20, {false, "", "", 45.0f, 60}, {}},
       {{kDefaultFanPwmPin, kDefaultFanTachPin}},
+      // The board the firmware was first written for, the ESP32-C3-Zero.
+      BoardLed::Rgb,
   };
 }
 

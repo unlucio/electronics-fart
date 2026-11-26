@@ -16,6 +16,7 @@ constexpr size_t kMaxSensorNameLength = 64;
 // Each fan needs a PWM pin of its own, so the board's free pins are the only limit.
 constexpr size_t kMaxFans = std::size(kFanCapablePins);
 constexpr size_t kMaxMoonrakerHostLength = 64;
+constexpr size_t kMaxMqttLoginLength = 64;
 
 constexpr bool isFanCapablePin(uint8_t pin) {
   for (const uint8_t capablePin : kFanCapablePins) {
@@ -50,6 +51,19 @@ struct MoonrakerSettings {
   uint16_t port;
 };
 
+// The MQTT broker Home Assistant reads. Send only: the device listens to no command.
+struct MqttSettings {
+  // Empty means MQTT off.
+  std::string host;
+  uint16_t port;
+  // Empty means no login. The password is sent only with a user.
+  std::string user;
+  std::string password;
+};
+
+bool operator==(const MqttSettings& left, const MqttSettings& right);
+bool operator!=(const MqttSettings& left, const MqttSettings& right);
+
 // One PWM output. Fans on a Y splitter share it and count as one fan.
 struct FanPins {
   uint8_t pwmPin;
@@ -59,15 +73,20 @@ struct FanPins {
 
 bool operator==(const FanPins& left, const FanPins& right);
 
+// Which LED the board has for the connection signal.
+enum class BoardLed { Rgb, Blue, None };
+
 struct DeviceSettings {
   WifiSettings wifi;
   std::string hostname;
   AccessPointSettings accessPoint;
   MoonrakerSettings moonraker;
+  MqttSettings mqtt;
   // The mode and manual speed here are the ones used at power-on.
   CoolingSettings cooling;
   // All fans always get the same speed.
   std::vector<FanPins> fans;
+  BoardLed boardLed;
 };
 
 DeviceSettings defaultDeviceSettings();

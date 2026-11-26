@@ -31,6 +31,8 @@ extern const uint8_t kPrinterScriptStart[] asm("_binary_src_web_printer_js_start
 extern const uint8_t kPrinterScriptEnd[] asm("_binary_src_web_printer_js_end");
 extern const uint8_t kRecoveryWifiScriptStart[] asm("_binary_src_web_recovery_wifi_js_start");
 extern const uint8_t kRecoveryWifiScriptEnd[] asm("_binary_src_web_recovery_wifi_js_end");
+extern const uint8_t kMqttScriptStart[] asm("_binary_src_web_mqtt_js_start");
+extern const uint8_t kMqttScriptEnd[] asm("_binary_src_web_mqtt_js_end");
 extern const uint8_t kSensorsScriptStart[] asm("_binary_src_web_sensors_js_start");
 extern const uint8_t kSensorsScriptEnd[] asm("_binary_src_web_sensors_js_end");
 extern const uint8_t kHotChamberScriptStart[] asm("_binary_src_web_hot_chamber_js_start");
@@ -79,6 +81,7 @@ const EmbeddedFile kEmbeddedFiles[] = {
   {"/device-name.js", "text/javascript", kDeviceNameScriptStart, kDeviceNameScriptEnd},
   {"/printer.js", "text/javascript", kPrinterScriptStart, kPrinterScriptEnd},
   {"/recovery-wifi.js", "text/javascript", kRecoveryWifiScriptStart, kRecoveryWifiScriptEnd},
+  {"/mqtt.js", "text/javascript", kMqttScriptStart, kMqttScriptEnd},
   {"/sensors.js", "text/javascript", kSensorsScriptStart, kSensorsScriptEnd},
   {"/hot-chamber.js", "text/javascript", kHotChamberScriptStart, kHotChamberScriptEnd},
   {"/fans.js", "text/javascript", kFansScriptStart, kFansScriptEnd},
@@ -102,7 +105,7 @@ void serveStatus() { sendJson(200, portalHooks.statusBody()); }
 
 void serveSettings() { sendJson(200, portalHooks.settingsBody()); }
 
-// The answer holds the WiFi password: the browser must not keep a copy in its cache.
+// The answer holds the passwords: the browser must not keep a copy in its cache.
 void serveBackup() {
   server.sendHeader("Cache-Control", "no-store");
   sendJson(200, portalHooks.backupBody());
@@ -119,6 +122,8 @@ void servePrinterSensors() {
 }
 
 void serveWifiNetworks() { sendAnswer(portalHooks.wifiNetworks()); }
+
+void testMqtt() { sendAnswer(portalHooks.testMqtt(requestBody())); }
 
 void serveBoard() { sendJson(200, boardBody()); }
 
@@ -216,6 +221,7 @@ void beginPortal(const PortalHooks& hooks) {
   server.on("/api/printers", HTTP_GET, servePrinters);
   server.on("/api/printers/sensors", HTTP_GET, servePrinterSensors);
   server.on("/api/wifi/networks", HTTP_GET, serveWifiNetworks);
+  server.on("/api/mqtt/test", HTTP_POST, testMqtt);
   server.on("/api/board", HTTP_GET, serveBoard);
   server.on("/api/firmware", HTTP_POST, finishFirmware, receiveFirmwareChunk);
   server.onNotFound(serveUnknownPath);

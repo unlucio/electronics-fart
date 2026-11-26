@@ -9,6 +9,11 @@ function fanReading(fan) {
   return fan.rpm + ' rpm';
 }
 
+function mqttReading(mqtt) {
+  if (!mqtt.on) return 'off';
+  return mqtt.connected ? 'connected' : 'not connected: ' + mqtt.error;
+}
+
 function statusRows(status, hostname) {
   const printer = status.printer;
   const station = status.wifi.station;
@@ -25,6 +30,7 @@ function statusRows(status, hostname) {
   // Empty until the settings load: the status answer does not carry the name.
   if (hostname) rows.push(['Device name', hostname + '.local']);
   if (accessPoint.on) rows.push(['Recovery WiFi', accessPoint.ssid + ' ' + accessPoint.ip]);
+  rows.push(['MQTT', mqttReading(status.mqtt)]);
   rows.push(['Firmware', status.firmware]);
   return rows;
 }

@@ -39,6 +39,14 @@ struct WifiReport {
   int accessPointClients;
 };
 
+struct MqttReport {
+  // A broker address is saved.
+  bool on;
+  bool connected;
+  // Empty while connected or off.
+  std::string error;
+};
+
 struct StatusReport {
   std::string firmwareVersion;
   uint32_t uptimeSeconds;
@@ -48,6 +56,7 @@ struct StatusReport {
   std::vector<FanReport> fans;
   PrinterReport printer;
   WifiReport wifi;
+  MqttReport mqtt;
 };
 
 // The JSON body of GET /api/status.

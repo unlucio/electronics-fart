@@ -8,12 +8,17 @@
 #include <iterator>
 
 // The GPIOs offered for fans. Leave out the pins your board uses for flash, USB, serial and its LED:
-// ESP32-C3 boards come in many shapes and they differ. This list is for the ESP32-C3-Zero.
+// ESP32-C3 boards come in many shapes and they differ. This list is for the ESP32-C3-Zero. Keep
+// GPIO8 for the ESP32-C3 SuperMini too: with Board LED set to blue, a fan on it is refused.
 constexpr uint8_t kFanCapablePins[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
 
 // Fan 1 when nothing is saved yet. Both must be in kFanCapablePins.
 constexpr uint8_t kDefaultFanPwmPin = 3;
 constexpr uint8_t kDefaultFanTachPin = 4;
+
+// The board LEDs the portal offers: the ESP32-C3-Zero's RGB LED and the ESP32-C3 SuperMini's blue LED.
+constexpr uint8_t kRgbLedPin = 10;
+constexpr uint8_t kBlueLedPin = 8;
 
 // The recovery WiFi: the device's own address, and the network it opens.
 constexpr std::array<uint8_t, 4> kRecoveryIp = {192, 168, 69, 2};

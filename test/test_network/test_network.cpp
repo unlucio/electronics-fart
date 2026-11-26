@@ -113,6 +113,30 @@ void test_led_signal_follows_the_connections() {
   TEST_ASSERT_TRUE(linkSignal(true, true, 1) == LinkSignal::RecoveryJoined);
 }
 
+void test_blue_led_is_solid_on_home_wifi() {
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::HomeWifi, 0));
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::HomeWifi, 499));
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::HomeWifi, 750));
+}
+
+void test_blue_led_blinks_slowly_while_waiting() {
+  for (const LinkSignal signal : {LinkSignal::PoweredOn, LinkSignal::RecoveryWaiting}) {
+    TEST_ASSERT_TRUE(blueLedLit(signal, 0));
+    TEST_ASSERT_TRUE(blueLedLit(signal, 499));
+    TEST_ASSERT_FALSE(blueLedLit(signal, 500));
+    TEST_ASSERT_FALSE(blueLedLit(signal, 999));
+    TEST_ASSERT_TRUE(blueLedLit(signal, 1000));
+  }
+}
+
+void test_blue_led_blinks_fast_with_someone_on_recovery() {
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::RecoveryJoined, 0));
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::RecoveryJoined, 99));
+  TEST_ASSERT_FALSE(blueLedLit(LinkSignal::RecoveryJoined, 100));
+  TEST_ASSERT_FALSE(blueLedLit(LinkSignal::RecoveryJoined, 199));
+  TEST_ASSERT_TRUE(blueLedLit(LinkSignal::RecoveryJoined, 200));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_without_ssid_access_point_starts_at_once);
@@ -128,5 +152,8 @@ int main() {
   RUN_TEST(test_a_name_heard_twice_keeps_the_strongest);
   RUN_TEST(test_hidden_networks_are_left_out);
   RUN_TEST(test_led_signal_follows_the_connections);
+  RUN_TEST(test_blue_led_is_solid_on_home_wifi);
+  RUN_TEST(test_blue_led_blinks_slowly_while_waiting);
+  RUN_TEST(test_blue_led_blinks_fast_with_someone_on_recovery);
   return UNITY_END();
 }

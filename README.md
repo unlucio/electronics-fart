@@ -17,7 +17,8 @@ It never sends anything to the printer except read-only queries
 (`GET /printer/objects/query`, and `GET /server/database/item` for the printer name set in Fluidd
 or Mainsail). It cannot move, heat or configure the printer.
 
-It publishes its state as a JSON API, for a Klipper plugin or anything else.
+It publishes its state as a JSON API, for a Klipper plugin or anything else, and over MQTT for
+Home Assistant.
 
 ## Wiring
 
@@ -32,7 +33,8 @@ through a Y splitter, with only one tach wire connected.
 
 - Fan pins: the ones listed in `lib/device_config/device_config.h` (see Board config). For the
   ESP32-C3-Zero they are GPIO 0 to 9; the others are flash, USB or serial pins, and GPIO10 drives
-  the board's RGB LED. So 1 to 10 fans, fewer when some have a tach pin. The default is one fan:
+  the board's RGB LED. With Board LED set to blue, GPIO8 drives the LED and no fan can use it. So
+  1 to 10 fans, fewer when some have a tach pin. The default is one fan:
   PWM on GPIO3, tach on GPIO4.
 - GPIO9 is the BOOT button pin: held low at power-on, for example by a tach wire, the board starts
   in download mode, not the firmware. GPIO 2 and 8 are also read at power-on.
@@ -94,14 +96,16 @@ also while the device is on the home WiFi. The recovery network then uses the ho
 phones on it drop for a few seconds when the device joins or rejoins the home WiFi. If the home
 WiFi is lost, the device tries it again only while nobody is on the recovery network.
 
-The board's RGB LED shows the connections:
+The board LED shows the connections. Pick the board's LED in Fans > Board LED: RGB on GPIO10
+(ESP32-C3-Zero, the default), blue on GPIO8 (ESP32-C3 SuperMini), or none. A change restarts the
+device. The SuperMini's red LED is the power light: it is always on.
 
-| Colour | Means                                              |
-| ------ | -------------------------------------------------- |
-| Red    | on, not on any network                             |
-| Yellow | recovery network open, nobody joined               |
-| Blue   | a phone or laptop is on the recovery network       |
-| Green  | on the home WiFi                                   |
+| RGB LED | Blue LED   | Means                                        |
+| ------- | ---------- | -------------------------------------------- |
+| Red     | slow blink | on, not on any network                       |
+| Yellow  | slow blink | recovery network open, nobody joined         |
+| Blue    | fast blink | a phone or laptop is on the recovery network |
+| Green   | solid      | on the home WiFi                             |
 
 The page has a web app manifest, so a phone or computer can keep it on the home screen. Browsers
 offer a full app install only on `https`, so over the device's plain `http` it may be a
@@ -114,7 +118,8 @@ drop the phone for a moment; the page then shows "Search failed", and a second t
 
 Firmware, Backup: "Download settings" saves every setting as a `.json` file, both WiFi
 passwords too, in plain text: keep the file private. "Upload settings" saves a file back on the
-device, passwords included. It is the same JSON as `GET /api/backup`.
+device, passwords included. The MQTT password is in the file too. It is the same JSON as
+`GET /api/backup`.
 
 ## Fan speed rules
 
@@ -167,6 +172,40 @@ Snapmaker U1: to watch its CPU, install the cpu-temp plugin from the
 ([source](https://github.com/Bespok3d/u1-klipper-config-enhancers/tree/29a6147d0eae3b4f7e6deceb3c60223ce5dccf27/cpu-temp)).
 It adds `temperature_sensor Rockchip`, the U1 host CPU.
 
+## MQTT for Home Assistant
+
+Connections, MQTT: the broker address, port, and the user and password if the broker needs
+them. An empty address turns MQTT off. A change applies at once, with no restart. The Status
+tab shows if the broker is reached, or why not.
+
+- Test: the device tries the broker typed in the form and shows if it connected, or why not.
+  Nothing is saved.
+- Disconnect: removes the saved broker, so MQTT goes off.
+
+Send only: Home Assistant reads the device, it cannot change anything on it. The device shows
+up in Home Assistant on its own (MQTT discovery), named after the device name, with:
+
+| Entity          | Value                                              |
+| --------------- | -------------------------------------------------- |
+| Fan speed       | `duty_percent`, in %                               |
+| Mode            | `off`, `manual` or `auto`                          |
+| Reason          | `reason`, see the speed rules table                |
+| Printer         | connected or not                                   |
+| Fan N rpm       | each fan with a tach pin                           |
+| Fan N stalled   | each fan with a tach pin                           |
+| one per sensor  | each watched sensor, in °C                         |
+
+| Topic                                              | Content                                     |
+| -------------------------------------------------- | ------------------------------------------- |
+| `homeassistant/<component>/<id>/<key>/config`      | discovery, retained                         |
+| `<id>/state`                                       | every value as one JSON, every 10 s         |
+| `<id>/availability`                                | `online`, or `offline` when the device goes |
+
+`<id>` is `electronics_fart_` and the WiFi MAC in hex. A sensor taken off the Fans tab is
+removed from Home Assistant too. A new device name or fan list shows after the restart it
+causes. A new broker or MQTT turned off leaves the device in Home Assistant as unavailable:
+delete it there if it is not wanted. No TLS: use it on the home network.
+
 ## API
 
 No login: anyone on the network can read and change it.
@@ -200,7 +239,8 @@ No login: anyone on the network can read and change it.
   "wifi": {
     "station": { "connected": true, "ssid": "home", "ip": "192.0.2.10", "rssi": -60 },
     "access_point": { "on": false, "ssid": "electronics-fart-cc88", "default_ssid": "electronics-fart-cc88", "ip": "", "clients": 0 }
-  }
+  },
+  "mqtt": { "on": true, "connected": false, "error": "wrong user or password" }
 }
 ```
 
@@ -219,6 +259,9 @@ No login: anyone on the network can read and change it.
 | `printer.available_sensors` | every sensor and driver monitor the printer has                     |
 | `wifi.access_point.ssid`  | name of the recovery WiFi now, until the next restart                 |
 | `wifi.access_point.default_ssid` | name used when `access_point.ssid` is saved empty              |
+| `mqtt.on`                 | an MQTT broker address is saved                                       |
+| `mqtt.connected`          | the broker is reached now                                             |
+| `mqtt.error`              | why it is not, empty when connected or off                            |
 
 TMC driver temperatures are `null` while the motors are off: Klipper only reads them with the
 drivers enabled.
@@ -293,6 +336,23 @@ Lists the WiFi networks in range, strongest first, each name once. Hidden networ
 - Answers `503` `{"error":"wifi scan failed, try again in a few seconds"}` when the device is
   busy joining a network.
 
+### POST /api/mqtt/test
+
+Tries an MQTT broker before it is saved, with a connection of its own: the live link stays as it
+is. The body is what goes inside `mqtt` in `POST /api/config`, not wrapped in `mqtt`, with the
+same rules. A field left out keeps the saved value, the password too.
+
+```json
+{ "host": "homeassistant.local", "port": 1883, "user": "fart", "password": "secret" }
+```
+
+- Answers `{"connected":true}` when the broker takes the login.
+- It takes up to about 8 seconds, longer for a name that does not resolve. Meanwhile the device
+  answers no other request.
+- Answers `400` `{"error":"..."}` for a bad body, field or empty address, and `502`
+  `{"error":"..."}` when the test does not connect: the broker is not reached, it refuses the
+  login, the home WiFi is not connected, or the device is out of memory.
+
 ### GET /api/board
 
 The fan pins this firmware offers, from `lib/device_config/device_config.h`.
@@ -305,8 +365,8 @@ Any other path under `/api/` answers `404` `{"error":"no such api path"}`.
 
 ### GET /api/config
 
-The saved settings. The home WiFi password is not sent here, only whether one is set, and the
-recovery WiFi password is left out. `static_ip` is `null` when the address comes from DHCP.
+The saved settings. The home WiFi and MQTT passwords are not sent here, only whether one is set
+(`password_set`), and the recovery WiFi password is left out. `static_ip` is `null` when the address comes from DHCP.
 `access_point.ssid` empty means `electronics-fart-XXXX`.
 
 ```json
@@ -319,6 +379,7 @@ recovery WiFi password is left out. `static_ip` is `null` when the address comes
   "hostname": "electronics-fart",
   "access_point": { "ssid": "", "always_on": false },
   "moonraker": { "host": "printer.local", "port": 7125 },
+  "mqtt": { "host": "homeassistant.local", "port": 1883, "user": "fart", "password_set": true },
   "cooling": {
     "mode": "auto",
     "manual_percent": 50,
@@ -329,21 +390,23 @@ recovery WiFi password is left out. `static_ip` is `null` when the address comes
       { "name": "tmc2209 stepper_x", "start_celsius": 60, "full_celsius": 90 }
     ]
   },
-  "fans": [{ "pwm_pin": 3, "tach_pin": 4 }]
+  "fans": [{ "pwm_pin": 3, "tach_pin": 4 }],
+  "board_led": "rgb"
 }
 ```
 
 ### GET /api/backup
 
 The same as `GET /api/config`, with `"password"` (in plain text) instead of `"password_set"`,
-and `access_point.password` (in plain text) too.
+and `access_point.password` and `mqtt.password` (in plain text) too.
 Anyone on the WiFi can read it, like the rest of the API.
 
 ### POST /api/config
 
 Send JSON with `Content-Type: application/json` (a form body is not read). Send only the
 fields to change, same shape as above, with `"password"` instead of
-`"password_set"`. Send `access_point.password` only to change it: left out, the saved one stays.
+`"password_set"`. Send `access_point.password` and `mqtt.password` only to change them: left
+out, the saved one stays.
 `cooling.sensors` (at most 4) and `fans` (at most 10), when sent, replace the whole list, and each entry needs all its fields (`tach_pin` may be `null`, no tach wire). Any bad field rejects the whole change.
 
 | Field                     | Rule                                           |
@@ -357,6 +420,10 @@ fields to change, same shape as above, with `"password"` instead of
 | `access_point.always_on`  | `true` keeps the recovery WiFi open all the time, `false` (default) opens it only when there is no home WiFi or it is lost |
 | `moonraker.host`          | letters, digits, hyphens and dots, 64 max      |
 | `moonraker.port`          | 1 to 65535                                     |
+| `mqtt.host`               | letters, digits, hyphens and dots, 64 max; empty means MQTT off |
+| `mqtt.port`               | 1 to 65535, default 1883                       |
+| `mqtt.user`               | up to 64 bytes, empty means no login           |
+| `mqtt.password`           | up to 64 bytes, used only with a user          |
 | percent fields            | whole numbers 0 to 100                         |
 | `cooling.mode`            | `off`, `manual` or `auto`                      |
 | `auto_start_percent`      | whole number 1 to 100                          |
@@ -366,11 +433,12 @@ fields to change, same shape as above, with `"password"` instead of
 | `sensors[].name`          | Klipper object name, 1 to 64 characters        |
 | `sensors[].*_celsius`     | -20 to 150, start below full                   |
 | `fans`                    | 1 to 10 fans, each pin used once               |
-| `fans[].pwm_pin`, `tach_pin` | one of the fan pins of `GET /api/board`     |
+| `fans[].pwm_pin`, `tach_pin` | one of the fan pins of `GET /api/board`, not 8 with `board_led` `blue` |
+| `board_led`               | `rgb` (GPIO10, default), `blue` (GPIO8, then no fan pin on GPIO8) or `none` |
 
 Answer `200` `{"saved":true,"restarting":false}`, `400` `{"error":"..."}`, or `500`
 `{"error":"could not save the settings"}`.
-A change to the WiFi (name, password, static IP), hostname, recovery WiFi or fans restarts the device (`"restarting":true`).
+A change to the WiFi (name, password, static IP), hostname, recovery WiFi, fans or board LED restarts the device (`"restarting":true`).
 A change to the saved mode or manual speed also applies right away.
 
 ### POST /api/firmware
@@ -393,6 +461,8 @@ printer. Edit it, then build:
 | `kFanCapablePins`       | the GPIOs offered for fans; leave out flash, USB, serial, LED pins |
 | `kDefaultFanPwmPin`     | fan 1 PWM pin when nothing is saved (GPIO3)                        |
 | `kDefaultFanTachPin`    | fan 1 tach pin when nothing is saved (GPIO4)                       |
+| `kRgbLedPin`            | the RGB LED of Board LED `rgb` (GPIO10); not a fan pin             |
+| `kBlueLedPin`           | the blue LED of Board LED `blue` (GPIO8)                           |
 | `kRecoveryIp`           | the device's address on the recovery WiFi (192.168.69.2)           |
 | `kRecoverySubnet`       | the recovery WiFi's mask (255.255.255.0, so 192.168.69.0/24), /24 to /28 |
 | `kPrinterTemplates`     | printer models with their sensors and curves (`name`, start, full) |

@@ -417,6 +417,112 @@ void test_recovery_limits_are_accepted() {
   }
 }
 
+void test_default_mqtt_is_off() {
+  const MqttSettings mqtt = defaultDeviceSettings().mqtt;
+  TEST_ASSERT_TRUE(mqtt.host.empty());
+  TEST_ASSERT_EQUAL(1883, mqtt.port);
+  TEST_ASSERT_TRUE(mqtt.user.empty());
+  TEST_ASSERT_TRUE(mqtt.password.empty());
+}
+
+void test_mqtt_round_trip_needs_no_restart() {
+  DeviceSettings settings = defaultDeviceSettings();
+  settings.mqtt = {"homeassistant.local", 1884, "fart", "broker secret"};
+  const SettingsPatchResult loaded =
+      applySettingsPatch(defaultDeviceSettings(), encodeSettings(settings, SecretHandling::Include));
+  TEST_ASSERT_TRUE(loaded.accepted);
+  TEST_ASSERT_FALSE(loaded.restartNeeded);
+  TEST_ASSERT_TRUE(loaded.settings.mqtt == settings.mqtt);
+}
+
+void test_api_view_hides_the_mqtt_password() {
+  DeviceSettings settings = defaultDeviceSettings();
+  settings.mqtt = {"homeassistant.local", 1883, "fart", "broker secret"};
+  const std::string view = encodeSettings(settings, SecretHandling::Hide);
+  TEST_ASSERT_EQUAL(std::string::npos, view.find("broker secret"));
+  TEST_ASSERT_NOT_EQUAL(
+      std::string::npos,
+      view.find(R"("mqtt":{"host":"homeassistant.local","port":1883,"user":"fart","password_set":true})"));
+  const SettingsPatchResult result = applySettingsPatch(settings, view);
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("broker secret", result.settings.mqtt.password.c_str());
+}
+
+void test_mqtt_host_alone_keeps_the_rest() {
+  DeviceSettings settings = defaultDeviceSettings();
+  settings.mqtt = {"old.local", 1884, "fart", "broker secret"};
+  const SettingsPatchResult result = applySettingsPatch(settings, R"({"mqtt":{"host":""}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_TRUE(result.settings.mqtt.host.empty());
+  TEST_ASSERT_EQUAL(1884, result.settings.mqtt.port);
+  TEST_ASSERT_EQUAL_STRING("fart", result.settings.mqtt.user.c_str());
+  TEST_ASSERT_EQUAL_STRING("broker secret", result.settings.mqtt.password.c_str());
+}
+
+void test_mqtt_empty_user_clears_the_password() {
+  DeviceSettings settings = defaultDeviceSettings();
+  settings.mqtt = {"broker.local", 1883, "fart", "broker secret"};
+  const SettingsPatchResult result = applySettingsPatch(settings, R"({"mqtt":{"user":""}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_TRUE(result.settings.mqtt.user.empty());
+  TEST_ASSERT_TRUE(result.settings.mqtt.password.empty());
+}
+
+void test_mqtt_empty_password_clears_the_saved_one() {
+  DeviceSettings settings = defaultDeviceSettings();
+  settings.mqtt = {"broker.local", 1883, "fart", "broker secret"};
+  const SettingsPatchResult result = applySettingsPatch(settings, R"({"mqtt":{"password":""}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("fart", result.settings.mqtt.user.c_str());
+  TEST_ASSERT_TRUE(result.settings.mqtt.password.empty());
+}
+
+void test_bad_mqtt_is_rejected() {
+  const char* const badPatches[] = {
+      R"({"mqtt":"broker"})",
+      R"({"mqtt":{"host":"mqtt://broker"}})",
+      R"({"mqtt":{"host":"broker local"}})",
+      R"({"mqtt":{"host":"12345678901234567890123456789012345678901234567890123456789012345"}})",
+      R"({"mqtt":{"port":0}})",
+      R"({"mqtt":{"port":65536}})",
+      R"({"mqtt":{"port":"1883"}})",
+      R"({"mqtt":{"user":5}})",
+      R"({"mqtt":{"user":"a\u0000b"}})",
+      R"({"mqtt":{"password":"12345678901234567890123456789012345678901234567890123456789012345"}})",
+  };
+  for (const char* patch : badPatches) {
+    const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), patch);
+    TEST_ASSERT_FALSE_MESSAGE(result.accepted, patch);
+    TEST_ASSERT_FALSE_MESSAGE(result.error.empty(), patch);
+    TEST_ASSERT_TRUE_MESSAGE(result.settings.mqtt == defaultDeviceSettings().mqtt, patch);
+  }
+}
+
+void test_mqtt_test_uses_the_typed_broker() {
+  const MqttSettings saved{"old.local", 1883, "fart", "broker secret"};
+  const MqttTestResult result =
+      readMqttTest(saved, R"({"host":"new.local","port":1884,"user":"other","password":"new secret"})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_TRUE((result.broker == MqttSettings{"new.local", 1884, "other", "new secret"}));
+}
+
+void test_mqtt_test_without_password_uses_the_saved_one() {
+  const MqttSettings saved{"broker.local", 1883, "fart", "broker secret"};
+  const MqttTestResult result = readMqttTest(saved, R"({"host":"broker.local","port":1883,"user":"fart"})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL_STRING("broker secret", result.broker.password.c_str());
+}
+
+void test_bad_mqtt_test_is_rejected() {
+  const char* const badBodies[] = {"", "[]", R"({"host":""})", R"({"port":1883})", R"({"host":"broker local"})",
+                                   R"({"host":"broker.local","port":0})"};
+  for (const char* body : badBodies) {
+    const MqttTestResult result = readMqttTest(defaultDeviceSettings().mqtt, body);
+    TEST_ASSERT_FALSE_MESSAGE(result.accepted, body);
+    TEST_ASSERT_FALSE_MESSAGE(result.error.empty(), body);
+  }
+}
+
 void test_parse_ipv4() {
   const std::optional<Ipv4Address> address = parseIpv4("192.0.2.10");
   TEST_ASSERT_TRUE(address.has_value());
@@ -426,6 +532,55 @@ void test_parse_ipv4() {
   for (const char* text : badAddresses) {
     TEST_ASSERT_FALSE_MESSAGE(parseIpv4(text).has_value(), text);
   }
+}
+
+void test_default_board_led_is_rgb() {
+  TEST_ASSERT_TRUE(defaultDeviceSettings().boardLed == BoardLed::Rgb);
+  const std::string encoded = encodeSettings(defaultDeviceSettings(), SecretHandling::Hide);
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, encoded.find(R"("board_led":"rgb")"));
+}
+
+void test_board_led_round_trip_needs_a_restart() {
+  for (const BoardLed led : {BoardLed::Blue, BoardLed::None}) {
+    DeviceSettings settings = defaultDeviceSettings();
+    settings.boardLed = led;
+    const SettingsPatchResult loaded =
+        applySettingsPatch(defaultDeviceSettings(), encodeSettings(settings, SecretHandling::Include));
+    TEST_ASSERT_TRUE_MESSAGE(loaded.accepted, loaded.error.c_str());
+    TEST_ASSERT_TRUE(loaded.settings.boardLed == led);
+    TEST_ASSERT_TRUE(loaded.restartNeeded);
+  }
+}
+
+void test_bad_board_led_is_rejected() {
+  for (const char* patch : {R"({"board_led":"green"})", R"({"board_led":"RGB"})", R"({"board_led":""})"}) {
+    const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), patch);
+    TEST_ASSERT_FALSE_MESSAGE(result.accepted, patch);
+    TEST_ASSERT_EQUAL_STRING("board_led must be rgb, blue or none", result.error.c_str());
+    TEST_ASSERT_TRUE(result.settings.boardLed == BoardLed::Rgb);
+  }
+  const SettingsPatchResult notText = applySettingsPatch(defaultDeviceSettings(), R"({"board_led":1})");
+  TEST_ASSERT_EQUAL_STRING("board_led must be text", notText.error.c_str());
+}
+
+void test_blue_led_pin_is_refused_for_fans() {
+  const char* patches[] = {
+      R"({"board_led":"blue","fans":[{"pwm_pin":8}]})",
+      R"({"board_led":"blue","fans":[{"pwm_pin":3,"tach_pin":8}]})",
+  };
+  for (const char* patch : patches) {
+    const SettingsPatchResult result = applySettingsPatch(defaultDeviceSettings(), patch);
+    TEST_ASSERT_FALSE_MESSAGE(result.accepted, patch);
+    TEST_ASSERT_EQUAL_STRING("GPIO8 drives the blue board LED: pick another fan pin, or another board LED",
+                             result.error.c_str());
+  }
+}
+
+void test_blue_led_is_refused_while_a_fan_is_on_its_pin() {
+  const SettingsPatchResult onEight = applySettingsPatch(defaultDeviceSettings(), R"({"fans":[{"pwm_pin":8}]})");
+  TEST_ASSERT_TRUE(onEight.accepted);
+  TEST_ASSERT_FALSE(applySettingsPatch(onEight.settings, R"({"board_led":"blue"})").accepted);
+  TEST_ASSERT_TRUE(applySettingsPatch(onEight.settings, R"({"board_led":"none"})").accepted);
 }
 
 int main() {
@@ -463,5 +618,20 @@ int main() {
   RUN_TEST(test_recovery_name_must_differ_from_home_wifi);
   RUN_TEST(test_any_recovery_change_needs_a_restart);
   RUN_TEST(test_recovery_limits_are_accepted);
+  RUN_TEST(test_default_mqtt_is_off);
+  RUN_TEST(test_mqtt_round_trip_needs_no_restart);
+  RUN_TEST(test_api_view_hides_the_mqtt_password);
+  RUN_TEST(test_mqtt_host_alone_keeps_the_rest);
+  RUN_TEST(test_mqtt_empty_user_clears_the_password);
+  RUN_TEST(test_mqtt_empty_password_clears_the_saved_one);
+  RUN_TEST(test_bad_mqtt_is_rejected);
+  RUN_TEST(test_mqtt_test_uses_the_typed_broker);
+  RUN_TEST(test_mqtt_test_without_password_uses_the_saved_one);
+  RUN_TEST(test_bad_mqtt_test_is_rejected);
+  RUN_TEST(test_default_board_led_is_rgb);
+  RUN_TEST(test_board_led_round_trip_needs_a_restart);
+  RUN_TEST(test_bad_board_led_is_rejected);
+  RUN_TEST(test_blue_led_pin_is_refused_for_fans);
+  RUN_TEST(test_blue_led_is_refused_while_a_fan_is_on_its_pin);
   return UNITY_END();
 }

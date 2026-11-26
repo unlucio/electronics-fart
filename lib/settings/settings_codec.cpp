@@ -14,6 +14,8 @@ constexpr size_t kMaxPassphraseLength = 63;
 // WPA also takes the raw key: exactly 64 hex digits.
 constexpr size_t kRawKeyLength = 64;
 constexpr size_t kMaxHostnameLength = 32;
+// Longer than any mode or board LED name.
+constexpr size_t kMaxChoiceNameLength = 16;
 constexpr float kMinCurveCelsius = -20.0f;
 constexpr float kMaxCurveCelsius = 150.0f;
 
@@ -197,6 +199,28 @@ std::string patchMoonraker(JsonVariantConst moonraker, MoonrakerSettings& target
   return portError;
 }
 
+std::string patchMqtt(JsonVariantConst mqtt, MqttSettings& target) {
+  if (mqtt.isNull()) return "";
+  if (!mqtt.is<JsonObjectConst>()) return "mqtt must be an object";
+  const std::string hostError = readText(mqtt["host"], "mqtt host", kMaxMoonrakerHostLength, target.host);
+  if (!hostError.empty()) return hostError;
+  if (!isValidMoonrakerHost(target.host)) return "mqtt host must be a name or IP address";
+
+  int port = target.port;
+  const std::string errors[] = {
+      readWholeNumber(mqtt["port"], "mqtt port", 1, 65535, port),
+      readText(mqtt["user"], "mqtt user", kMaxMqttLoginLength, target.user),
+      readText(mqtt["password"], "mqtt password", kMaxMqttLoginLength, target.password),
+  };
+  target.port = static_cast<uint16_t>(port);
+  for (const std::string& error : errors) {
+    if (!error.empty()) return error;
+  }
+  // MQTT sends a password only with a user: a stale one must not come back with the next user.
+  if (target.user.empty()) target.password.clear();
+  return "";
+}
+
 std::string readWatchedSensor(JsonVariantConst entry, WatchedSensor& target) {
   if (!entry.is<JsonObjectConst>()) return "each sensor must be an object";
   std::string name;
@@ -292,7 +316,7 @@ std::string patchFans(JsonVariantConst fans, std::vector<FanPins>& target) {
 
 std::string patchMode(JsonVariantConst mode, FanMode& target) {
   std::string modeName = fanModeName(target);
-  const std::string error = readText(mode, "mode", 16, modeName);
+  const std::string error = readText(mode, "mode", kMaxChoiceNameLength, modeName);
   if (!error.empty()) return error;
   const auto parsedMode = parseFanMode(modeName);
   if (!parsedMode) return "mode must be off, manual or auto";
@@ -354,6 +378,41 @@ std::string patchCooling(JsonVariantConst cooling, CoolingSettings& target) {
   return "";
 }
 
+const char* boardLedName(BoardLed led) {
+  switch (led) {
+    case BoardLed::Rgb: return "rgb";
+    case BoardLed::Blue: return "blue";
+    case BoardLed::None: return "none";
+  }
+  return "rgb";
+}
+
+std::optional<BoardLed> parseBoardLed(const std::string& name) {
+  if (name == "rgb") return BoardLed::Rgb;
+  if (name == "blue") return BoardLed::Blue;
+  if (name == "none") return BoardLed::None;
+  return std::nullopt;
+}
+
+std::string patchBoardLed(JsonVariantConst led, BoardLed& target) {
+  std::string ledName = boardLedName(target);
+  const std::string error = readText(led, "board_led", kMaxChoiceNameLength, ledName);
+  if (!error.empty()) return error;
+  const auto parsedLed = parseBoardLed(ledName);
+  if (!parsedLed) return "board_led must be rgb, blue or none";
+  target = *parsedLed;
+  return "";
+}
+
+bool usesBlueLedPin(const FanPins& fan) { return fan.pwmPin == kBlueLedPin || fan.tachPin == kBlueLedPin; }
+
+std::string checkBlueLedPin(const DeviceSettings& settings) {
+  if (settings.boardLed != BoardLed::Blue) return "";
+  if (std::none_of(settings.fans.begin(), settings.fans.end(), usesBlueLedPin)) return "";
+  const std::string pin = "GPIO" + std::to_string(kBlueLedPin);
+  return pin + " drives the blue board LED: pick another fan pin, or another board LED";
+}
+
 // Phones that know the home WiFi would try its password on a recovery network of the same name.
 std::string checkNetworkNames(const DeviceSettings& settings) {
   if (settings.wifi.ssid.empty() || settings.accessPoint.ssid != settings.wifi.ssid) return "";
@@ -366,19 +425,25 @@ std::string patchDevice(JsonObjectConst patch, DeviceSettings& target) {
       patchHostname(patch["hostname"], target.hostname),
       patchAccessPoint(patch["access_point"], target.accessPoint),
       patchMoonraker(patch["moonraker"], target.moonraker),
+      patchMqtt(patch["mqtt"], target.mqtt),
       patchCooling(patch["cooling"], target.cooling),
       patchFans(patch["fans"], target.fans),
+      patchBoardLed(patch["board_led"], target.boardLed),
   };
   for (const std::string& error : errors) {
     if (!error.empty()) return error;
   }
-  return checkNetworkNames(target);
+  const std::string crossErrors[] = {checkNetworkNames(target), checkBlueLedPin(target)};
+  for (const std::string& error : crossErrors) {
+    if (!error.empty()) return error;
+  }
+  return "";
 }
 
 bool restartNeeded(const DeviceSettings& before, const DeviceSettings& after) {
   return before.wifi.ssid != after.wifi.ssid || before.wifi.password != after.wifi.password ||
          before.wifi.staticIp != after.wifi.staticIp || before.hostname != after.hostname ||
-         before.accessPoint != after.accessPoint || before.fans != after.fans;
+         before.accessPoint != after.accessPoint || before.fans != after.fans || before.boardLed != after.boardLed;
 }
 
 void encodeStaticIp(JsonObject wifi, const std::optional<StaticIp>& staticIp) {
@@ -407,6 +472,17 @@ void encodeAccessPoint(JsonObject accessPoint, const AccessPointSettings& settin
   accessPoint["ssid"] = settings.ssid;
   accessPoint["always_on"] = settings.alwaysOn;
   if (secrets == SecretHandling::Include) accessPoint["password"] = settings.password;
+}
+
+void encodeMqtt(JsonObject mqtt, const MqttSettings& settings, SecretHandling secrets) {
+  mqtt["host"] = settings.host;
+  mqtt["port"] = settings.port;
+  mqtt["user"] = settings.user;
+  if (secrets == SecretHandling::Include) {
+    mqtt["password"] = settings.password;
+    return;
+  }
+  mqtt["password_set"] = !settings.password.empty();
 }
 
 void encodeHotChamber(JsonObject hotChamber, const HotChamberSettings& settings) {
@@ -450,8 +526,10 @@ std::string encodeSettings(const DeviceSettings& settings, SecretHandling secret
   JsonObject moonraker = document["moonraker"].to<JsonObject>();
   moonraker["host"] = settings.moonraker.host;
   moonraker["port"] = settings.moonraker.port;
+  encodeMqtt(document["mqtt"].to<JsonObject>(), settings.mqtt, secrets);
   encodeCooling(document["cooling"].to<JsonObject>(), settings.cooling);
   encodeFans(document["fans"].to<JsonArray>(), settings.fans);
+  document["board_led"] = boardLedName(settings.boardLed);
 
   std::string encoded;
   serializeJson(document, encoded);
@@ -467,4 +545,16 @@ SettingsPatchResult applySettingsPatch(const DeviceSettings& current, const std:
   const std::string error = patchDevice(document.as<JsonObjectConst>(), patched);
   if (!error.empty()) return {false, error, current, false};
   return {true, "", patched, restartNeeded(current, patched)};
+}
+
+MqttTestResult readMqttTest(const MqttSettings& saved, const std::string& brokerJson) {
+  JsonDocument document;
+  if (deserializeJson(document, brokerJson)) return {false, "body is not JSON", saved};
+  if (!document.is<JsonObjectConst>()) return {false, "body must be a JSON object", saved};
+
+  MqttSettings broker = saved;
+  const std::string error = patchMqtt(document.as<JsonObjectConst>(), broker);
+  if (!error.empty()) return {false, error, saved};
+  if (broker.host.empty()) return {false, "type the broker address first", saved};
+  return {true, "", broker};
 }

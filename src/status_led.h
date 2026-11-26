@@ -1,6 +1,10 @@
 #pragma once
 
+#include "device_settings.h"
 #include "link_signal.h"
 
-// The board's RGB LED (a WS2812B on GPIO10 of the Waveshare ESP32-C3-Zero).
+// Once in setup(), before the first showLinkSignal.
+void beginStatusLed(BoardLed led);
+
+// Called often: a blinking LED is timed by the calls.
 void showLinkSignal(LinkSignal signal);

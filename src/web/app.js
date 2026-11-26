@@ -5,18 +5,22 @@ function showSettings(settings) {
   keepSavedHostname(settings.hostname);
   keepSavedMoonraker(settings.moonraker);
   keepSavedAccessPoint(settings.access_point);
+  keepSavedMqtt(settings.mqtt);
   fillWifi(settings.wifi);
   fillHostname(settings.hostname);
   showHostnameForm(false);
   fillPrinter(settings.moonraker);
   fillAccessPoint(settings.access_point);
   showAccessPointForm(false);
+  fillMqtt(settings.mqtt);
+  showMqttForm(false);
   byId('mode').value = settings.cooling.mode;
   byId('manualPercent').value = settings.cooling.manual_percent;
   byId('autoStartPercent').value = settings.cooling.auto_start_percent;
   fillHotChamber(settings.cooling.hot_chamber);
   showSensors(settings.cooling.sensors);
   showFans(settings.fans);
+  byId('boardLed').value = settings.board_led;
 }
 
 async function loadSettings() {
@@ -50,6 +54,12 @@ async function start() {
   byId('showPasswordButton').onclick = togglePassword;
   byId('showAccessPointPasswordButton').onclick = togglePassword;
   byId('saveAccessPointButton').onclick = saveAccessPoint;
+  byId('changeMqttButton').onclick = changeMqtt;
+  byId('closeMqttButton').onclick = closeMqtt;
+  byId('showMqttPasswordButton').onclick = togglePassword;
+  byId('saveMqttButton').onclick = saveMqtt;
+  byId('testMqttButton').onclick = testMqtt;
+  byId('disconnectMqttButton').onclick = disconnectMqtt;
   byId('staticIp').onchange = toggleStaticIp;
   byId('savePrinterButton').onclick = savePrinter;
   byId('saveFansButton').onclick = saveFans;
@@ -58,6 +68,7 @@ async function start() {
   byId('addSensorButton').onclick = addSensor;
   byId('useSuggestedButton').onclick = useSuggestedSensors;
   byId('addFanButton').onclick = addFan;
+  byId('boardLed').onchange = refreshAddFanButton;
   byId('host').onchange = scanSensors;
   byId('port').onchange = scanSensors;
   byId('downloadButton').onclick = downloadSettings;
