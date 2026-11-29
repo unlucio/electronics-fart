@@ -130,11 +130,10 @@ function joiningText(ssid, hostname) {
   return 'Saved. The device restarts and joins ' + ssid + '.' + address + ' If it cannot join, its recovery network comes back in about 20 seconds.';
 }
 
-// Saving the same WiFi again restarts nothing, so the device joins on its own retry, which waits
-// until nobody is on the recovery network.
+// Saving the same WiFi again restarts nothing, so the device joins on its own retry.
 function unchangedWifiText() {
   if (isOnHomeWifi()) return 'The device is already on this WiFi.';
-  return 'This WiFi is already saved. Leave the recovery network: the device tries again 30 seconds later.';
+  return 'This WiFi is already saved. The device tries again every few seconds: see Status for how the last try ended.';
 }
 
 async function connectWifi() {

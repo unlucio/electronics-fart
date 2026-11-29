@@ -11,7 +11,6 @@
 #include "device_config.h"
 #include "static_ip.h"
 
-constexpr size_t kMaxWatchedSensors = 4;
 constexpr size_t kMaxSensorNameLength = 64;
 // Each fan needs a PWM pin of its own, so the board's free pins are the only limit.
 constexpr size_t kMaxFans = std::size(kFanCapablePins);

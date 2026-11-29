@@ -37,7 +37,6 @@ async function start() {
   fillModes(byId('controlMode'));
   fillModes(byId('mode'));
   wireTabs();
-  byId('controlButton').onclick = applyControl;
   byId('connectButton').onclick = connectWifi;
   byId('changeWifiButton').onclick = changeWifi;
   byId('changePrinterButton').onclick = changePrinter;
@@ -62,7 +61,7 @@ async function start() {
   byId('disconnectMqttButton').onclick = disconnectMqtt;
   byId('staticIp').onchange = toggleStaticIp;
   byId('savePrinterButton').onclick = savePrinter;
-  byId('saveFansButton').onclick = saveFans;
+  byId('fansSection').onchange = saveFanChange;
   byId('findNetworksButton').onclick = findNetworks;
   byId('findPrintersButton').onclick = findPrinters;
   byId('addSensorButton').onclick = addSensor;

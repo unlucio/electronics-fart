@@ -226,7 +226,7 @@ ApiAnswer printerSensors(const std::string& host, const std::string& portText) {
   const std::optional<MatchedTemplate> matched = matchPrinterTemplate(sensorNames);
   if (matched) return {200, printerSensorsBody(sensorNames, heaterNames, matched->sensors, matched->name)};
   const std::vector<WatchedSensor> suggested = suggestSensors(
-      sensorNames, readSectionsOrNone(address.address->host, address.address->port), kMaxWatchedSensors);
+      sensorNames, readSectionsOrNone(address.address->host, address.address->port), kMaxSuggestedSensors);
   return {200, printerSensorsBody(sensorNames, heaterNames, suggested, std::nullopt)};
 }
 

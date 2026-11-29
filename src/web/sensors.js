@@ -1,4 +1,3 @@
-const MAX_SENSORS = 4;
 const NEW_SENSOR = { name: '', start_celsius: 50, full_celsius: 80 };
 const NO_SENSORS = { sensors: [], heaters: [], suggested: [] };
 
@@ -29,12 +28,22 @@ function suggestedSensors() {
 function sensorSelect(selectedName, label) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', label);
-  fillSensorOptions(select, selectedName);
+  select.onchange = refreshSensorChoices;
+  fillNameOptions(select, availableSensors(), selectedName, '(pick a sensor)');
   return select;
 }
 
-function fillSensorOptions(select, selectedName) {
-  fillNameOptions(select, availableSensors(), selectedName, '(pick a sensor)');
+function pickedSensorNames() {
+  return sensorRows().map(([select]) => select.value).filter(Boolean);
+}
+
+// A sensor already picked in one row is not offered in the others.
+function refreshSensorChoices() {
+  const picked = pickedSensorNames();
+  for (const [select] of sensorRows()) {
+    const free = availableSensors().filter((name) => name === select.value || !picked.includes(name));
+    fillNameOptions(select, free, select.value, '(pick a sensor)');
+  }
 }
 
 function fillNameOptions(select, available, selectedName, emptyLabel) {
@@ -67,7 +76,6 @@ function sensorRowValues() {
 function showSensors(sensors) {
   const table = byId('sensors');
   table.replaceChildren();
-  byId('addSensorButton').disabled = sensors.length >= MAX_SENSORS;
   if (sensors.length === 0) return;
   tableHeader(table, ['Sensor', 'Start at (°C)', 'Full fart at (°C)', '']);
   sensors.forEach((sensor, index) => {
@@ -81,23 +89,23 @@ function showSensors(sensors) {
       removeButton('Remove ' + name.toLowerCase(), true, () => removeSensor(index)),
     );
   });
+  refreshSensorChoices();
 }
 
 function addSensor() {
-  const sensors = sensorRowValues();
-  if (sensors.length >= MAX_SENSORS) return;
-  showSensors([...sensors, NEW_SENSOR]);
+  showSensors([...sensorRowValues(), NEW_SENSOR]);
 }
 
 function removeSensor(index) {
   showSensors(sensorRowValues().filter((sensor, position) => position !== index));
+  saveFans('sensorsMessage');
 }
 
+// A row with no sensor picked yet is not saved, so it never blocks saving the other sensors.
 function readSensors() {
-  return sensorRows().map(([select, start, full], index) => {
-    if (!select.value) throw new Error('Sensor ' + (index + 1) + ': pick a sensor or remove the row');
-    return { name: select.value, start_celsius: readNumber(start, select.value + ' start'), full_celsius: readNumber(full, select.value + ' full') };
-  });
+  return sensorRows()
+    .filter(([select]) => select.value)
+    .map(([select, start, full]) => ({ name: select.value, start_celsius: readNumber(start, select.value + ' start'), full_celsius: readNumber(full, select.value + ' full') }));
 }
 
 function sensorsPath(host, port) {
@@ -114,10 +122,9 @@ function showSuggestedSensors(suggested) {
   byId('useSuggestedButton').disabled = suggested.length === 0;
 }
 
-// Fills the rows only: nothing is kept until Save fans.
 function useSuggestedSensors() {
   showSensors(suggestedSensors());
-  showSensorsMessage('Filled in the suggested sensors. Press Save fans to keep them.', false);
+  saveFans('sensorsMessage', 'Suggested sensors saved.');
 }
 
 // Shown next to the sensors and next to the printer address: on a phone only one tab shows.
@@ -139,7 +146,8 @@ function forgetSensors(reason) {
 
 // The device reads the printer for up to about 10 seconds (about 35 for a name that does not
 // resolve) and answers nothing else meanwhile.
-async function scanSensors() {
+// Only a printer just saved fills in its template: a list emptied by hand stays empty.
+async function scanSensors(options = {}) {
   const host = byId('host').value;
   const port = byId('port').value;
   if (!isOnHomeWifi()) return forgetSensors("Connect the device to your WiFi to list the printer's sensors.");
@@ -154,14 +162,14 @@ async function scanSensors() {
   showSensors(sensorRowValues());
   refreshChamberSensors();
   if (failure) return showSensorsMessage("Could not read the printer's sensors: " + failure.message, true);
-  if (answer.template && sensorRows().length === 0) return useTemplateSensors(answer.template);
+  if (options.fillTemplate && answer.template && sensorRows().length === 0) return useTemplateSensors(answer.template);
   showSensorsMessage(sensorsFoundText(answer.sensors, answer.suggested), false);
 }
 
 // A known printer model: its sensors are the suggested ones. Only an empty list is filled.
 function useTemplateSensors(templateName) {
   showSensors(suggestedSensors());
-  showSensorsMessage(templateName + ' sensors filled in. Press Save fans to keep them.', false);
+  saveFans('sensorsMessage', templateName + ' sensors saved.');
 }
 
 // A failed read still fills the lists: empty, next to the reason.

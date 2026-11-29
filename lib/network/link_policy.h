@@ -6,13 +6,14 @@
 
 // Home WiFi lost this long: the recovery network opens.
 constexpr uint32_t kAccessPointDelayMs = 20000;
-// While the recovery network is open and nobody has used it for this long, the home WiFi is retried.
-// Retrying hops channels and would kick out a connected phone, so it waits for an empty network.
-constexpr uint32_t kStationRetryMs = 30000;
+// While the recovery network is open, the home WiFi is tried again this long after the last try ended.
+constexpr uint32_t kStationRetryMs = 2500;
 
 struct LinkInputs {
   bool ssidConfigured;
   bool stationConnected;
+  // A home WiFi try was started and has not ended yet.
+  bool stationAttemptRunning;
   int accessPointClients;
   uint32_t nowMs;
   // The recovery network opens at once and never closes.
@@ -22,6 +23,7 @@ struct LinkInputs {
 struct LinkState {
   bool accessPointOn;
   uint32_t disconnectedSinceMs;
+  // When the last home WiFi try was last seen running.
   uint32_t lastStationAttemptMs;
 };
 

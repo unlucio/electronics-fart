@@ -22,8 +22,7 @@ LinkStep stepWaitingForAccessPoint(const LinkState& state, const LinkInputs& inp
 
 LinkStep stepDisconnected(const LinkState& state, const LinkInputs& inputs) {
   if (!state.accessPointOn) return stepWaitingForAccessPoint(state, inputs);
-  // A phone that drops off for a moment rejoins at once: the wait starts when the network empties.
-  if (inputs.accessPointClients > 0) return {{true, state.disconnectedSinceMs, inputs.nowMs}, kNoActions};
+  if (inputs.stationAttemptRunning) return {{true, state.disconnectedSinceMs, inputs.nowMs}, kNoActions};
   const bool retryDue = inputs.nowMs - state.lastStationAttemptMs >= kStationRetryMs;
   if (!retryDue) return {state, kNoActions};
   return {{true, state.disconnectedSinceMs, inputs.nowMs}, {false, false, true}};

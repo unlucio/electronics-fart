@@ -47,7 +47,9 @@ void encodeWifi(JsonObject wifi, const WifiReport& report) {
   station["connected"] = report.stationConnected;
   station["ssid"] = report.stationSsid;
   station["ip"] = report.stationIp;
-  station["rssi"] = report.stationRssi;
+  if (report.stationRssi) station["rssi"] = *report.stationRssi;
+  else station["rssi"] = nullptr;
+  station["last_try"] = report.stationLastTry;
 
   JsonObject accessPoint = wifi["access_point"].to<JsonObject>();
   accessPoint["on"] = report.accessPointOn;

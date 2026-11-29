@@ -84,36 +84,87 @@ function addFan() {
     return;
   }
   showFans([...fans, { pwm_pin: pwmPin, tach_pin: null }]);
+  saveFans('fansMessage');
 }
 
 function removeFan(index) {
   const fans = fanRowValues();
   if (fans.length <= 1) return;
   showFans(fans.filter((fan, position) => position !== index));
+  saveFans('fansMessage');
 }
 
-function readFans() {
+function readSavedSettings() {
   return {
     cooling: {
       mode: byId('mode').value,
       manual_percent: readNumber(byId('manualPercent'), 'Default Manual speed'),
       auto_start_percent: readNumber(byId('autoStartPercent'), 'Auto Starts speed'),
       hot_chamber: readHotChamber(),
-      sensors: readSensors(),
     },
-    fans: fanRowValues(),
-    board_led: byId('boardLed').value,
   };
 }
 
-async function saveFans() {
+function readFanList() {
+  return { fans: fanRowValues(), board_led: byId('boardLed').value };
+}
+
+// Each panel sends only its own fields, so a mistake in one panel never blocks saving another.
+const PANEL_FIELDS = {
+  savedSettingsMessage: readSavedSettings,
+  sensorsMessage: () => ({ cooling: { sensors: readSensors() } }),
+  fansMessage: readFanList,
+};
+
+// The running mode is not kept over a power-off, so it has its own endpoint.
+const RUNNING_MODE_FIELDS = ['controlMode', 'controlPercent'];
+
+// Hot Chamber on is ticked before its thermometer or heater can be picked.
+function waitsForChamberPick(field) {
+  return field.id === 'hotChamberEnabled' && field.checked && !byId('hotChamberThermometer').value && !byId('hotChamberHeater').value;
+}
+
+// A sensor row is kept only once its sensor is picked.
+function isUnpickedSensorRow(field) {
+  const row = field.closest('#sensors tr');
+  return row !== null && !row.querySelector('select').value;
+}
+
+function saveFanChange(event) {
+  if (RUNNING_MODE_FIELDS.includes(event.target.id)) return applyControl();
+  if (waitsForChamberPick(event.target) || isUnpickedSensorRow(event.target)) return;
+  return saveFans(event.target.closest('.panel').dataset.message);
+}
+
+// Saves are not queued: only the panel's latest one may report, or an old "Saved." hides a newer error.
+function showLatestFanMessage(save, messageId, text, isError) {
+  if (countOf(byId(messageId), 'saves') !== save) return;
+  showMessage(messageId, text, isError);
+}
+
+// A fan or Board LED change restarts the device: the tab waits, or a change sent meanwhile is lost.
+async function saveFans(messageId, savedText = 'Saved.') {
+  const section = byId('fansSection');
+  const canRestart = messageId === 'fansMessage';
+  const save = countUp(byId(messageId), 'saves');
+  if (canRestart) section.inert = true;
   try {
-    const answer = await sendJson('/api/config', readFans());
-    showMessage('fansMessage', answer.restarting ? 'Saved. The device restarts now.' : 'Saved.', false);
-    if (!answer.restarting) loadControl();
+    const answer = await sendJson('/api/config', PANEL_FIELDS[messageId]());
+    if (answer.restarting) return await waitForFanRestart(messageId, savedText);
+    showLatestFanMessage(save, messageId, savedText, false);
+    loadControl();
   } catch (error) {
-    showMessage('fansMessage', error.message, true);
+    showLatestFanMessage(save, messageId, error.message, true);
+  } finally {
+    if (canRestart) section.inert = false;
   }
+}
+
+async function waitForFanRestart(messageId, savedText) {
+  showMessage(messageId, savedText + ' The device restarts now...', false);
+  const status = await waitForRestart(Date.now());
+  if (!status) return showMessage(messageId, 'Saved, but the device is not back after a minute. Reload the page to check.', true);
+  showMessage(messageId, savedText + ' Restart done.', false);
 }
 
 async function applyControl() {

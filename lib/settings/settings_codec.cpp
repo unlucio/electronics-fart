@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "cooling_names.h"
 
@@ -16,8 +17,6 @@ constexpr size_t kRawKeyLength = 64;
 constexpr size_t kMaxHostnameLength = 32;
 // Longer than any mode or board LED name.
 constexpr size_t kMaxChoiceNameLength = 16;
-constexpr float kMinCurveCelsius = -20.0f;
-constexpr float kMaxCurveCelsius = 150.0f;
 
 // Every reader below returns an error text when the field is invalid, and an empty text when it
 // is fine. The optional readers leave target alone when the field is absent.
@@ -55,8 +54,9 @@ std::string readFlag(JsonVariantConst field, const char* name, bool& target) {
 // Required: a sensor entry is always sent whole.
 std::string readCelsius(JsonVariantConst field, const char* name, float& target) {
   if (!field.is<float>()) return std::string(name) + " must be a number";
+  // Too big for a float turns into infinity, which is saved as null and fails the next boot.
   const float celsius = field.as<float>();
-  if (celsius < kMinCurveCelsius || celsius > kMaxCurveCelsius) return std::string(name) + " must be -20 to 150";
+  if (!std::isfinite(celsius)) return std::string(name) + " must be a number";
   target = celsius;
   return "";
 }
@@ -233,24 +233,38 @@ std::string readWatchedSensor(JsonVariantConst entry, WatchedSensor& target) {
   if (!startError.empty()) return startError;
   const std::string fullError = readCelsius(entry["full_celsius"], "sensor full_celsius", curve.fullCelsius);
   if (!fullError.empty()) return fullError;
-  if (curve.startCelsius >= curve.fullCelsius) return "sensor start_celsius must be below full_celsius";
 
   target = {name, curve};
   return "";
+}
+
+bool hasSensorNamed(const std::vector<WatchedSensor>& sensors, const std::string& name) {
+  for (const WatchedSensor& sensor : sensors) {
+    if (sensor.objectName == name) return true;
+  }
+  return false;
+}
+
+// Lists saved before the page offered each sensor once may hold one twice: the first one wins.
+std::vector<WatchedSensor> withoutRepeatedSensors(const std::vector<WatchedSensor>& sensors) {
+  std::vector<WatchedSensor> unique;
+  for (const WatchedSensor& sensor : sensors) {
+    if (!hasSensorNamed(unique, sensor.objectName)) unique.push_back(sensor);
+  }
+  return unique;
 }
 
 std::string patchWatchedSensors(JsonVariantConst sensors, std::vector<WatchedSensor>& target) {
   if (sensors.isNull()) return "";
   if (!sensors.is<JsonArrayConst>()) return "sensors must be a list";
   JsonArrayConst entries = sensors;
-  if (entries.size() > kMaxWatchedSensors) return "at most " + std::to_string(kMaxWatchedSensors) + " sensors";
 
   std::vector<WatchedSensor> watchedSensors(entries.size());
   for (size_t index = 0; index < entries.size(); ++index) {
     const std::string error = readWatchedSensor(entries[index], watchedSensors[index]);
     if (!error.empty()) return error;
   }
-  target = watchedSensors;
+  target = withoutRepeatedSensors(watchedSensors);
   return "";
 }
 

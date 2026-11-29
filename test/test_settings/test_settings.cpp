@@ -103,6 +103,24 @@ void test_sensors_replace_the_list() {
   TEST_ASSERT_EQUAL_FLOAT(60.5f, result.settings.cooling.watchedSensors[0].curve.fullCelsius);
 }
 
+void test_any_number_of_sensors_at_any_temperature() {
+  const SettingsPatchResult result = applySettingsPatch(
+      defaultDeviceSettings(),
+      R"({"cooling":{"sensors":[{"name":"a","start_celsius":1,"full_celsius":2},{"name":"b","start_celsius":1,"full_celsius":2},{"name":"c","start_celsius":1,"full_celsius":2},{"name":"d","start_celsius":80,"full_celsius":80},{"name":"extruder","start_celsius":200,"full_celsius":260}]}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL(5, result.settings.cooling.watchedSensors.size());
+  TEST_ASSERT_EQUAL_FLOAT(260.0f, result.settings.cooling.watchedSensors[4].curve.fullCelsius);
+}
+
+void test_a_repeated_sensor_keeps_its_first_entry() {
+  const SettingsPatchResult result = applySettingsPatch(
+      defaultDeviceSettings(),
+      R"({"cooling":{"sensors":[{"name":"a","start_celsius":60,"full_celsius":90},{"name":"b","start_celsius":1,"full_celsius":2},{"name":"a","start_celsius":80,"full_celsius":90}]}})");
+  TEST_ASSERT_TRUE(result.accepted);
+  TEST_ASSERT_EQUAL(2, result.settings.cooling.watchedSensors.size());
+  TEST_ASSERT_EQUAL_FLOAT(60.0f, result.settings.cooling.watchedSensors[0].curve.startCelsius);
+}
+
 void test_invalid_patches_are_rejected_whole() {
   const char* const invalidPatches[] = {
       "nope",
@@ -115,10 +133,8 @@ void test_invalid_patches_are_rejected_whole() {
       R"({"cooling":{"hot_chamber":{"start_celsius":"hot"}}})",
       R"({"cooling":{"mode":"heater"}})",
       R"({"cooling":{"mode":"turbo"}})",
-      R"({"cooling":{"sensors":[{"name":"a","start_celsius":70,"full_celsius":60}]}})",
       R"({"cooling":{"sensors":[{"name":"","start_celsius":40,"full_celsius":60}]}})",
       R"({"cooling":{"sensors":[{"name":"a","start_celsius":40}]}})",
-      R"({"cooling":{"sensors":[{"name":"a","start_celsius":1,"full_celsius":2},{"name":"b","start_celsius":1,"full_celsius":2},{"name":"c","start_celsius":1,"full_celsius":2},{"name":"d","start_celsius":1,"full_celsius":2},{"name":"e","start_celsius":1,"full_celsius":2}]}})",
       R"({"wifi":{"password":"short"}})",
       R"({"hostname":"Bad Name"})",
       R"({"hostname":"-edge"})",
@@ -593,6 +609,8 @@ int main() {
   RUN_TEST(test_new_hot_chamber_names_win_over_old_sensor);
   RUN_TEST(test_wifi_change_needs_restart);
   RUN_TEST(test_sensors_replace_the_list);
+  RUN_TEST(test_any_number_of_sensors_at_any_temperature);
+  RUN_TEST(test_a_repeated_sensor_keeps_its_first_entry);
   RUN_TEST(test_invalid_patches_are_rejected_whole);
   RUN_TEST(test_empty_password_clears_it);
   RUN_TEST(test_raw_wpa_key_is_accepted);

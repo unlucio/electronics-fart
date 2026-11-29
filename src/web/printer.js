@@ -114,6 +114,7 @@ async function savePrinter() {
     countUp(byId('printerFields'), 'saves');
     setEditingPrinter(false);
     showMessage('printerSavedMessage', 'Saved.', false);
+    scanSensors({ fillTemplate: true });
   } catch (error) {
     showMessage('printerSavedMessage', error.message, true);
   }

@@ -14,6 +14,15 @@ function mqttReading(mqtt) {
   return mqtt.connected ? 'connected' : 'not connected: ' + mqtt.error;
 }
 
+function signalText(rssi) {
+  return rssi === null ? '' : ' (' + rssi + ' dBm)';
+}
+
+function homeWifiFailure(station) {
+  const lastTry = station.last_try ? ', last try: ' + station.last_try : '';
+  return 'not connected' + lastTry + signalText(station.rssi);
+}
+
 function statusRows(status, hostname) {
   const printer = status.printer;
   const station = status.wifi.station;
@@ -26,7 +35,7 @@ function statusRows(status, hostname) {
   rows.push(['Printer', printer.connected ? 'connected to ' + printerLabel(printer) : 'not connected ' + printer.error]);
   rows.push(['Heaters on', printer.active_heaters.join(', ') || 'none']);
   for (const sensor of printer.sensors) rows.push([sensor.name, sensor.celsius === null ? 'no reading' : sensor.celsius.toFixed(1) + ' C']);
-  rows.push(['Home WiFi', station.connected ? station.ssid + ' ' + station.ip + ' (' + station.rssi + ' dBm)' : 'not connected']);
+  rows.push(['Home WiFi', station.connected ? station.ssid + ' ' + station.ip + signalText(station.rssi) : homeWifiFailure(station)]);
   // Empty until the settings load: the status answer does not carry the name.
   if (hostname) rows.push(['Device name', hostname + '.local']);
   if (accessPoint.on) rows.push(['Recovery WiFi', accessPoint.ssid + ' ' + accessPoint.ip]);

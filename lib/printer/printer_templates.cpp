@@ -3,12 +3,11 @@
 #include <algorithm>
 
 #include "device_config.h"
-#include "device_settings.h"
 
 namespace {
 
 constexpr bool isTemplateValid(const PrinterTemplate& printerTemplate) {
-  if (printerTemplate.sensorCount == 0 || printerTemplate.sensorCount > kMaxWatchedSensors) return false;
+  if (printerTemplate.sensorCount == 0) return false;
   for (size_t index = 0; index < printerTemplate.sensorCount; ++index) {
     const TemplateSensor& sensor = printerTemplate.sensors[index];
     if (sensor.startCelsius >= sensor.fullCelsius) return false;
@@ -24,7 +23,7 @@ constexpr bool areTemplatesValid() {
 }
 
 static_assert(areTemplatesValid(),
-              "each printer template in device_config.h needs 1 to kMaxWatchedSensors sensors, start below full");
+              "each printer template in device_config.h needs at least 1 sensor, start below full");
 
 bool hasSensor(const std::vector<std::string>& sensorNames, const TemplateSensor& sensor) {
   return std::find(sensorNames.begin(), sensorNames.end(), sensor.name) != sensorNames.end();

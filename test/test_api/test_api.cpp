@@ -11,7 +11,7 @@ StatusReport sampleReport() {
   PrinterReport printer{true, 3u, "", {"heater_generic panda_breath"},
                         {{"temperature_sensor Rockchip", 51.5f}, {"tmc2240 stepper_x", std::nullopt}},
                         {"temperature_sensor Rockchip", "tmc2240 stepper_x"}, "Workshop U1"};
-  WifiReport wifi{true, "home", "192.0.2.10", -60, false, "fan box", "electronics-fart-cc88", "192.168.69.2", 0};
+  WifiReport wifi{true, "home", "192.0.2.10", -60, "signal lost (code 200)", false, "fan box", "electronics-fart-cc88", "192.168.69.2", 0};
   return {FIRMWARE_VERSION, 42, FanMode::Auto, 50, {35, CoolingReason::TemperatureCurve, {true, false}},
           {{900, false}, {0, true}, {std::nullopt, false}}, printer, wifi, {true, false, "wrong user or password"}};
 }
@@ -38,9 +38,18 @@ void test_status_report_fields() {
   TEST_ASSERT_TRUE(document["printer"]["sensors"][1]["celsius"].isNull());
   TEST_ASSERT_NOT_EQUAL(std::string::npos, encoded.find(R"("name":"tmc2240 stepper_x","celsius":null)"));
   TEST_ASSERT_EQUAL(-60, document["wifi"]["station"]["rssi"].as<int>());
+  TEST_ASSERT_EQUAL_STRING("signal lost (code 200)", document["wifi"]["station"]["last_try"]);
   TEST_ASSERT_EQUAL_STRING("fan box", document["wifi"]["access_point"]["ssid"]);
   TEST_ASSERT_EQUAL_STRING("electronics-fart-cc88", document["wifi"]["access_point"]["default_ssid"]);
   TEST_ASSERT_EQUAL_STRING("Workshop U1", document["printer"]["name"]);
+}
+
+void test_status_report_home_wifi_not_heard() {
+  StatusReport report = sampleReport();
+  report.wifi.stationConnected = false;
+  report.wifi.stationRssi = std::nullopt;
+  report.wifi.stationLastTry = "";
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, encodeStatusReport(report).find(R"("rssi":null,"last_try":"")"));
 }
 
 void test_status_report_mqtt() {
@@ -160,6 +169,7 @@ int main() {
   RUN_TEST(test_status_report_fields);
   RUN_TEST(test_status_report_before_first_reading);
   RUN_TEST(test_status_report_without_printer_name);
+  RUN_TEST(test_status_report_home_wifi_not_heard);
   RUN_TEST(test_status_report_mqtt);
   RUN_TEST(test_status_report_mqtt_connected);
   RUN_TEST(test_status_report_mqtt_off);

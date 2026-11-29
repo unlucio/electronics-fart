@@ -30,7 +30,10 @@ struct WifiReport {
   bool stationConnected;
   std::string stationSsid;
   std::string stationIp;
-  int stationRssi;
+  // Live while connected, else what the last try heard. Nothing when the last try heard nothing.
+  std::optional<int> stationRssi;
+  // How the last home WiFi try ended. Empty before the first one ends.
+  std::string stationLastTry;
   bool accessPointOn;
   std::string accessPointSsid;
   // The name made from the MAC, used when no name is saved.

@@ -43,6 +43,12 @@ void test_curve_starts_at_minimum() { TEST_ASSERT_EQUAL(20, curveDutyPercent(kBo
 
 void test_curve_is_linear_in_between() { TEST_ASSERT_EQUAL(60, curveDutyPercent(kBoardCurve, 65.0f, 20)); }
 
+void test_curve_with_start_at_full_is_a_switch() {
+  const TemperatureCurve atOnce{80.0f, 80.0f};
+  TEST_ASSERT_EQUAL(0, curveDutyPercent(atOnce, 79.9f, 20));
+  TEST_ASSERT_EQUAL(100, curveDutyPercent(atOnce, 80.0f, 20));
+}
+
 void test_curve_is_full_at_and_above_full() {
   TEST_ASSERT_EQUAL(100, curveDutyPercent(kBoardCurve, 75.0f, 20));
   TEST_ASSERT_EQUAL(100, curveDutyPercent(kBoardCurve, 120.0f, 20));
@@ -227,6 +233,7 @@ int main() {
   RUN_TEST(test_curve_starts_at_minimum);
   RUN_TEST(test_curve_is_linear_in_between);
   RUN_TEST(test_curve_is_full_at_and_above_full);
+  RUN_TEST(test_curve_with_start_at_full_is_a_switch);
   RUN_TEST(test_off_mode_stops_fans_even_without_printer);
   RUN_TEST(test_manual_mode_ignores_lost_printer);
   RUN_TEST(test_lost_printer_keeps_hot_chamber_in_manual);

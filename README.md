@@ -87,14 +87,17 @@ Connections, Device name, Change sets the address of the page on the home WiFi:
 letters, digits and inner hyphens, 32 at most. It is not the recovery WiFi name. The device
 restarts to use it.
 
-While the recovery network is open and nobody has been joined for 30 seconds, the device tries
-the home WiFi again, then every 30 seconds. Once the home WiFi is back and the recovery network
-is empty, it closes.
+While the recovery network is open, the device tries the home WiFi again 2.5 seconds after each
+try ends, also while a phone is joined. The recovery network uses the home WiFi's channel, so the
+phone stays joined: with a phone joined, the device only listens on that channel, and when the home
+WiFi is not heard there, the Status tab says so. With nobody joined, it also searches every
+channel, at most every 10 seconds. Status shows how the last try ended and its signal.
+Once the home WiFi is back and the recovery network is empty, it closes.
 
 Tick "Keep it on all the time" in Recovery WiFi to keep the recovery network open from power-on,
 also while the device is on the home WiFi. The recovery network then uses the home WiFi's channel:
-phones on it drop for a few seconds when the device joins or rejoins the home WiFi. If the home
-WiFi is lost, the device tries it again only while nobody is on the recovery network.
+phones on it drop for a few seconds when the device joins or rejoins the home WiFi on another
+channel. If the home WiFi is lost, the device tries it again as above.
 
 The board LED shows the connections. Pick the board's LED in Fans > Board LED: RGB on GPIO10
 (ESP32-C3-Zero, the default), blue on GPIO8 (ESP32-C3 SuperMini), or none. A change restarts the
@@ -149,14 +152,17 @@ device, passwords included. The MQTT password is in the file too. It is the same
 ## Picking the sensors
 
 No sensors are set at first: in auto mode the fans run at 100% (`no_sensor_reading`) until you
-pick some on the Fans tab.
+pick some on the Fans tab. Every change on the Fans tab saves at once: a list when you pick, a
+number when you leave the field. Each panel saves only its own fields. A fan or Board LED
+change restarts the device. Add as many sensors as you like, at any temperature.
 
-When the printer has every sensor of a printer template (see Board config) and the list is
-empty, the page fills in that template's sensors and curves. Press "Save fans" to keep them.
+When you save a printer that has every sensor of a printer template (see Board config) and
+the list is empty, the page fills in and saves that template's sensors and curves.
 The Snapmaker U1 template comes built in.
 
 For other printers, once the printer answers, "Use suggested sensors" fills the list with the
-sensors most likely to show how hot the electronics run, each with a starting curve:
+sensors most likely to show how hot the electronics run, each with a starting curve, and saves
+them:
 
 | Sensor                                                | Start at (°C) | Full fart at (°C) |
 | ----------------------------------------------------- | ------- | ------ |
@@ -164,8 +170,7 @@ sensors most likely to show how hot the electronics run, each with a starting cu
 | main board MCU (`temperature_mcu` on the `mcu` board) | 55            | 75                |
 | stepper drivers (`tmc...` objects)                    | 60            | 90                |
 
-At most 4, in that order. The device reads the printer config to tell them apart. Check the
-list and curves, then press "Save fans".
+At most 4 suggested, in that order. The device reads the printer config to tell them apart.
 
 Snapmaker U1: to watch its CPU, install the cpu-temp plugin from the
 [Bespok3d plugin store](https://bespok3d.app/)
@@ -237,7 +242,7 @@ No login: anyone on the network can read and change it.
     "available_sensors": ["temperature_sensor Rockchip", "tmc2240 stepper_x"]
   },
   "wifi": {
-    "station": { "connected": true, "ssid": "home", "ip": "192.0.2.10", "rssi": -60 },
+    "station": { "connected": true, "ssid": "home", "ip": "192.0.2.10", "rssi": -60, "last_try": "" },
     "access_point": { "on": false, "ssid": "electronics-fart-cc88", "default_ssid": "electronics-fart-cc88", "ip": "", "clients": 0 }
   },
   "mqtt": { "on": true, "connected": false, "error": "wrong user or password" }
@@ -257,6 +262,8 @@ No login: anyone on the network can read and change it.
 | `printer.error`           | last problem reading Moonraker, empty when fine                       |
 | `printer.sensors`         | the watched sensors; `celsius` is `null` when there is no reading     |
 | `printer.available_sensors` | every sensor and driver monitor the printer has                     |
+| `wifi.station.rssi`       | signal in dBm: live while connected, else what the last try heard; `null` when it heard nothing |
+| `wifi.station.last_try`   | how the last home WiFi try ended, for example `network not found (code 201)`, or `joined`; empty before the first one ends |
 | `wifi.access_point.ssid`  | name of the recovery WiFi now, until the next restart                 |
 | `wifi.access_point.default_ssid` | name used when `access_point.ssid` is saved empty              |
 | `mqtt.on`                 | an MQTT broker address is saved                                       |
@@ -407,7 +414,7 @@ Send JSON with `Content-Type: application/json` (a form body is not read). Send 
 fields to change, same shape as above, with `"password"` instead of
 `"password_set"`. Send `access_point.password` and `mqtt.password` only to change them: left
 out, the saved one stays.
-`cooling.sensors` (at most 4) and `fans` (at most 10), when sent, replace the whole list, and each entry needs all its fields (`tach_pin` may be `null`, no tach wire). Any bad field rejects the whole change.
+`cooling.sensors` and `fans` (at most 10), when sent, replace the whole list, and each entry needs all its fields (`tach_pin` may be `null`, no tach wire). Any bad field rejects the whole change.
 
 | Field                     | Rule                                           |
 | ------------------------- | ---------------------------------------------- |
@@ -428,10 +435,10 @@ out, the saved one stays.
 | `cooling.mode`            | `off`, `manual` or `auto`                      |
 | `auto_start_percent`      | whole number 1 to 100                          |
 | `hot_chamber`             | any of `enabled` (true or false), `thermometer` and `heater` (Klipper object names, 64 max, `""` for none, at least one once `enabled` is `true`), `start_celsius`, `percent` |
-| `hot_chamber.start_celsius` | -20 to 150                                   |
+| `hot_chamber.start_celsius` | a number                                     |
 | `hot_chamber.percent`     | whole number 1 to 100                          |
-| `sensors[].name`          | Klipper object name, 1 to 64 characters        |
-| `sensors[].*_celsius`     | -20 to 150, start below full                   |
+| `sensors[].name`          | Klipper object name, 1 to 64 characters; a repeated name keeps only its first entry |
+| `sensors[].*_celsius`     | numbers; start at or above full makes the fans jump to 100% at start |
 | `fans`                    | 1 to 10 fans, each pin used once               |
 | `fans[].pwm_pin`, `tach_pin` | one of the fan pins of `GET /api/board`, not 8 with `board_led` `blue` |
 | `board_led`               | `rgb` (GPIO10, default), `blue` (GPIO8, then no fan pin on GPIO8) or `none` |
@@ -467,7 +474,7 @@ printer. Edit it, then build:
 | `kRecoverySubnet`       | the recovery WiFi's mask (255.255.255.0, so 192.168.69.0/24), /24 to /28 |
 | `kPrinterTemplates`     | printer models with their sensors and curves (`name`, start, full) |
 
-A printer template has 1 to 4 sensors, each with its start below its full temperature; the
+A printer template has at least 1 sensor, each with its start below its full temperature; the
 build fails otherwise.
 
 ## Development
