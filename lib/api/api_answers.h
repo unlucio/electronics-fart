@@ -13,6 +13,7 @@ std::string errorBody(const std::string& message);
 std::string settingsSavedBody(bool restartNeeded);
 std::string controlAcceptedBody(FanMode mode, int manualPercent);
 std::string firmwareAcceptedBody();
+std::string restartingBody();
 std::string mqttTestPassedBody();
 std::string printersFoundBody(const std::vector<FoundPrinter>& printers);
 // heaterNames: the printer's heaters, offered as the Hot Chamber heater. suggested: sensors to

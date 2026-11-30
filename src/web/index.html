@@ -11,9 +11,15 @@
     <link rel="icon" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="stylesheet" href="/style.css" />
+    <script src="/theme.js"></script>
   </head>
   <body>
-    <header><h1>Electronics fart</h1></header>
+    <header>
+      <div class="bar">
+        <h1>Electronics fart</h1>
+        <button id="themeButton" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
     <nav class="tabs" aria-label="Sections">
       <button type="button" data-section="statusSection" aria-pressed="true">Status</button>
       <button type="button" data-section="fansSection" aria-pressed="false">Fans</button>
@@ -175,6 +181,8 @@
             <label for="firmwareFile">Firmware file (.bin)</label>
             <input id="firmwareFile" type="file" accept=".bin" />
             <button id="firmwareButton">Upload</button>
+            <p class="note">A new firmware is kept once it has run for a minute and read the printer. If it crashes, hangs or cannot read the printer for 5 minutes, the device goes back to the previous firmware by itself. Until it is kept, a new upload is refused.</p>
+            <button id="previousFirmwareButton" class="secondary" type="button">Go back to previous firmware</button>
             <p id="firmwareMessage"></p>
             <h3>Backup</h3>
             <p class="note">The file has every setting, both WiFi passwords too: keep it private. Restoring a file also restores those passwords.</p>

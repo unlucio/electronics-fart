@@ -161,6 +161,7 @@ void test_answer_bodies() {
   TEST_ASSERT_EQUAL_STRING(R"({"mode":"manual","manual_percent":70})",
                            controlAcceptedBody(FanMode::Manual, 70).c_str());
   TEST_ASSERT_EQUAL_STRING(R"({"updated":true,"restarting":true})", firmwareAcceptedBody().c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"restarting":true})", restartingBody().c_str());
   TEST_ASSERT_EQUAL_STRING(R"({"connected":true})", mqttTestPassedBody().c_str());
 }
 

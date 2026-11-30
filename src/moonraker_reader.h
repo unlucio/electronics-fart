@@ -26,7 +26,7 @@ struct CatalogAnswer {
 // name does not resolve: the core's name lookup waits 15 seconds, plus up to 16 for a lookup
 // another task has running.
 MoonrakerAnswer readMoonraker(const std::string& host, uint16_t port, const std::string& path);
-// Which heaters and sensors the printer at this address has.
+// Which heaters and sensors the printer at this address has. An error while Klipper is not ready.
 CatalogAnswer readPrinterCatalog(const std::string& host, uint16_t port);
 struct PrinterNameAnswer {
   // False when a read failed, so whether a name is set is not known.

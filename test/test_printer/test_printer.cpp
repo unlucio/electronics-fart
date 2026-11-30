@@ -12,13 +12,13 @@ namespace {
 
 // Shaped like the Snapmaker U1 answers (Moonraker 2.1.2).
 const char* const kCatalogBody =
-    R"({"result":{"eventtime":1.0,"status":{"heaters":{)"
+    R"({"result":{"eventtime":1.0,"status":{"webhooks":{"state":"ready"},"heaters":{)"
     R"("available_heaters":["heater_bed","heater_generic panda_breath","extruder"],)"
     R"("available_sensors":["heater_bed","temperature_sensor Rockchip","temperature_sensor cavity"],)"
     R"("available_monitors":["tmc2240 stepper_x","tmc2240 stepper_y"]}}}})";
 
 const char* const kStatusBody =
-    R"({"result":{"eventtime":2.0,"status":{)"
+    R"({"result":{"eventtime":2.0,"status":{"webhooks":{"state":"ready"},)"
     R"("heater_bed":{"target":0.0},"heater_generic panda_breath":{"target":60.0},"extruder":{"target":0},)"
     R"("temperature_sensor Rockchip":{"temperature":48.5},"tmc2240 stepper_x":{"temperature":null}}}})";
 
@@ -46,20 +46,20 @@ void test_object_names_are_percent_encoded() {
 }
 
 void test_catalog_path() {
-  TEST_ASSERT_EQUAL_STRING("/printer/objects/query?heaters=available_heaters,available_sensors,available_monitors",
+  TEST_ASSERT_EQUAL_STRING("/printer/objects/query?heaters=available_heaters,available_sensors,available_monitors&webhooks=state",
                            printerCatalogPath().c_str());
 }
 
 void test_status_path_lists_heaters_then_sensors() {
   TEST_ASSERT_EQUAL_STRING(
-      "/printer/objects/query?heater_bed=target&heater_generic%20panda_breath=target"
+      "/printer/objects/query?webhooks=state&heater_bed=target&heater_generic%20panda_breath=target"
       "&tmc2240%20stepper_x=temperature",
       printerStatusPath({"heater_bed", "heater_generic panda_breath"}, {"tmc2240 stepper_x"}).c_str());
 }
 
 void test_status_path_asks_one_key_per_object() {
   TEST_ASSERT_EQUAL_STRING(
-      "/printer/objects/query?heater_bed=target,temperature&extruder=target",
+      "/printer/objects/query?webhooks=state&heater_bed=target,temperature&extruder=target",
       printerStatusPath({"heater_bed", "extruder"}, {"heater_bed", "heater_bed"}).c_str());
 }
 
@@ -71,10 +71,35 @@ void test_catalog_parse_joins_sensors_and_monitors() {
   TEST_ASSERT_EQUAL_STRING("tmc2240 stepper_y", catalog->sensorNames.back().c_str());
 }
 
+void test_klipper_state_is_read() {
+  TEST_ASSERT_EQUAL_STRING("ready", parsePrinterCatalog(kCatalogBody)->klipperState.c_str());
+  const auto status = parsePrinterStatus(
+      R"({"result":{"status":{"webhooks":{"state":"shutdown","state_message":"Emergency stop"}}}})", {}, {});
+  TEST_ASSERT_TRUE(status.has_value());
+  TEST_ASSERT_EQUAL_STRING("shutdown", status->klipperState.c_str());
+}
+
+void test_catalog_not_ready_has_no_lists() {
+  const auto catalog = parsePrinterCatalog(R"({"result":{"status":{"webhooks":{"state":"error"}}}})");
+  TEST_ASSERT_TRUE(catalog.has_value());
+  TEST_ASSERT_EQUAL_STRING("error", catalog->klipperState.c_str());
+  TEST_ASSERT_TRUE(catalog->sensorNames.empty());
+  TEST_ASSERT_EQUAL_STRING("klipper not ready: error", klipperNotReadyError(catalog->klipperState).c_str());
+}
+
+void test_missing_klipper_state_is_not_ready() {
+  const auto status = parsePrinterStatus(kStatusBody, kHeaters, kSensors);
+  const auto stateless = parsePrinterStatus(R"({"result":{"status":{}}})", {}, {});
+  TEST_ASSERT_TRUE(stateless.has_value());
+  TEST_ASSERT_TRUE(stateless->klipperState.empty());
+  TEST_ASSERT_EQUAL_STRING("klipper not ready: unknown", klipperNotReadyError(stateless->klipperState).c_str());
+  TEST_ASSERT_EQUAL_STRING(kKlipperReady, status->klipperState.c_str());
+}
+
 void test_catalog_parse_rejects_bad_bodies() {
   TEST_ASSERT_FALSE(parsePrinterCatalog("not json").has_value());
   TEST_ASSERT_FALSE(parsePrinterCatalog(R"({"error":{"code":404}})").has_value());
-  TEST_ASSERT_FALSE(parsePrinterCatalog(R"({"result":{"status":{}}})").has_value());
+  TEST_ASSERT_FALSE(parsePrinterCatalog(R"({"result":{"status":{"webhooks":{"state":"ready"}}}})").has_value());
 }
 
 void test_status_parse_finds_active_heaters() {
@@ -311,6 +336,9 @@ int main() {
   RUN_TEST(test_status_path_lists_heaters_then_sensors);
   RUN_TEST(test_status_path_asks_one_key_per_object);
   RUN_TEST(test_catalog_parse_joins_sensors_and_monitors);
+  RUN_TEST(test_klipper_state_is_read);
+  RUN_TEST(test_catalog_not_ready_has_no_lists);
+  RUN_TEST(test_missing_klipper_state_is_not_ready);
   RUN_TEST(test_catalog_parse_rejects_bad_bodies);
   RUN_TEST(test_status_parse_finds_active_heaters);
   RUN_TEST(test_status_parse_keeps_missing_temperatures_empty);

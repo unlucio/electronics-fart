@@ -27,8 +27,11 @@ struct PortalHooks {
   // Slow: holds the loop task up to about 8 seconds, longer for a name that does not resolve
   // (see testMqttBroker()).
   std::function<ApiAnswer(const std::string& requestBody)> testMqtt;
-  // Called once an uploaded firmware is written and set to boot. The answer goes out after it.
+  // Called once another firmware is set to boot: an upload, or the previous one. The answer goes
+  // out after it.
   std::function<void()> firmwareInstalled;
+  // Called for each firmware upload chunk: the upload holds the loop task for its whole length.
+  std::function<void()> loopStillRunning;
 };
 
 void beginPortal(const PortalHooks& hooks);

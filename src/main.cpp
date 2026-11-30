@@ -2,6 +2,7 @@
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "cooling_policy.h"
 #include "fan_driver.h"
 #include "fan_tach.h"
+#include "firmware_slots.h"
 #include "moonraker_reader.h"
 #include "mqtt_link.h"
 #include "network_link.h"
@@ -35,6 +37,7 @@ constexpr uint32_t kCoolingStackBytes = 4096;
 constexpr UBaseType_t kCoolingPriority = 2;
 // Lets the HTTP answer reach the browser before the device goes down.
 constexpr uint32_t kRestartDelayMs = 1000;
+constexpr uint32_t kTrialCheckMs = 1000;
 
 // Guards the state below: the cooling task and the portal (loop task) both use it.
 // Lock order: stateLock, then the printer poller's or the MQTT link's lock.
@@ -48,8 +51,11 @@ CoolingDecision lastDecision{100, CoolingReason::PrinterLost, {false, false}};
 // One entry per fan started at power-on. A saved fan change applies after the restart.
 std::vector<std::optional<int>> fanRpm;
 std::vector<StallWatch> stallWatches;
-// Only the loop task touches it.
+// Only the loop task touches these two.
 std::optional<uint32_t> restartAtMs;
+uint32_t lastTrialCheckMs = 0;
+// When the loop task last ran. The cooling task watches it.
+std::atomic<uint32_t> loopRanAtMs{0};
 
 PrinterTarget printerTargetFrom(const DeviceSettings& source) {
   return {source.moonraker.host, source.moonraker.port, watchedObjectNames(source.cooling)};
@@ -97,6 +103,14 @@ void discardTachPulses() {
   for (uint8_t fanIndex = 0; fanIndex < fanRpm.size(); ++fanIndex) takeTachPulses(fanIndex);
 }
 
+// The loop time is read first: the idle time is then never negative.
+void restartIfLoopStuck() {
+  const uint32_t ranAtMs = loopRanAtMs.load();
+  if (!isLoopStuck(millis() - ranAtMs)) return;
+  Serial.println("loop stuck, restarting");
+  ESP.restart();
+}
+
 // A stuck cooling task trips the watchdog, and the restart puts the fans at full speed.
 void coolForever(void*) {
   const bool watched = esp_task_wdt_add(nullptr) == ESP_OK;
@@ -107,6 +121,7 @@ void coolForever(void*) {
     vTaskDelay(pdMS_TO_TICKS(kCoolingTickMs));
     lastTickMs = runCoolingTick(lastTickMs);
     if (watched) esp_task_wdt_reset();
+    restartIfLoopStuck();
   }
 }
 
@@ -163,6 +178,8 @@ std::string backupBody() {
 
 void scheduleRestart() { restartAtMs = millis() + kRestartDelayMs; }
 
+void markLoopRan() { loopRanAtMs = millis(); }
+
 // A saved change to the power-on mode or speed also applies now; otherwise the running ones stay.
 void followSavedCooling(const CoolingSettings& before, const CoolingSettings& after) {
   if (after.mode != before.mode) runningMode = after.mode;
@@ -174,6 +191,10 @@ ApiAnswer changeSettings(const std::string& requestBody) {
   std::lock_guard<std::mutex> guard(stateLock);
   const SettingsPatchResult patch = applySettingsPatch(settings, requestBody);
   if (!patch.accepted) return {400, errorBody(patch.error)};
+  // A restart now would boot the previous firmware.
+  if (patch.restartNeeded && isFirmwareOnTrial()) {
+    return {409, errorBody("a new firmware is on trial for up to 5 minutes, save this once it is kept")};
+  }
   if (!saveSettings(patch.settings)) return {500, errorBody("could not save the settings")};
 
   followSavedCooling(settings.cooling, patch.settings.cooling);
@@ -257,6 +278,20 @@ void restartWhenDue(uint32_t nowMs) {
   ESP.restart();
 }
 
+// A Klipper ready read counts; with no printer set there is nothing to reach.
+bool printerReached() {
+  const PrinterSnapshot printer = printerSnapshot();
+  std::lock_guard<std::mutex> guard(stateLock);
+  return printer.history.everRead || settings.moonraker.host.empty();
+}
+
+void checkFirmwareTrial(uint32_t nowMs) {
+  if (!isFirmwareOnTrial()) return;
+  if (nowMs - lastTrialCheckMs < kTrialCheckMs) return;
+  lastTrialCheckMs = nowMs;
+  serviceFirmwareTrial({nowMs, printerReached()});
+}
+
 }  // namespace
 
 // The cooling task starts last, so setup() needs no lock.
@@ -273,19 +308,23 @@ void setup() {
   runningMode = settings.cooling.mode;
   runningManualPercent = settings.cooling.manualPercent;
   Serial.printf("electronics fart %s, mode %s\n", FIRMWARE_VERSION, fanModeName(runningMode));
+  beginFirmwareTrial();
 
   beginStatusLed(settings.boardLed);
   beginNetwork(settings);
   beginPrinterPoller(printerTargetFrom(settings));
   setMqttTarget(settings.mqtt, watchedObjectNames(settings.cooling));
   beginMqttLink(settings.hostname, fanHasTach(settings.fans), mqttReading);
-  beginPortal({statusBody, settingsBody, backupBody, changeSettings, control, printers, printerSensors, wifiNetworks, testMqtt, scheduleRestart});
+  beginPortal({statusBody, settingsBody, backupBody, changeSettings, control, printers, printerSensors, wifiNetworks, testMqtt, scheduleRestart, markLoopRan});
+  markLoopRan();
   beginCooling();
 }
 
 void loop() {
   serviceNetwork();
   servicePortal();
+  markLoopRan();
+  checkFirmwareTrial(millis());
   restartWhenDue(millis());
   delay(1);
 }

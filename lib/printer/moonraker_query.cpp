@@ -5,6 +5,7 @@
 namespace {
 
 constexpr const char* kQueryPath = "/printer/objects/query?";
+constexpr const char* kKlipperStateQuery = "webhooks=state";
 constexpr const char* kHexDigits = "0123456789ABCDEF";
 constexpr const char* kFluiddNamePath = "/server/database/item?namespace=fluidd&key=uiSettings.general.instanceName";
 constexpr const char* kMainsailNamePath = "/server/database/item?namespace=mainsail&key=general.printername";
@@ -66,7 +67,8 @@ std::string encodeQueryComponent(const std::string& text) {
 }
 
 std::string printerCatalogPath() {
-  return std::string(kQueryPath) + "heaters=available_heaters,available_sensors,available_monitors";
+  return std::string(kQueryPath) + "heaters=available_heaters,available_sensors,available_monitors&" +
+         kKlipperStateQuery;
 }
 
 std::string printerConfigPath() { return std::string(kQueryPath) + "configfile=settings"; }
@@ -77,7 +79,7 @@ std::string printerStatusPath(const std::vector<std::string>& heaterNames,
   for (const std::string& heaterName : heaterNames) addField(objects, heaterName, "target");
   for (const std::string& sensorName : sensorNames) addField(objects, sensorName, "temperature");
 
-  std::string path = kQueryPath;
+  std::string path = std::string(kQueryPath) + kKlipperStateQuery;
   for (const ObjectFields& object : objects) appendObject(path, object);
   return path;
 }

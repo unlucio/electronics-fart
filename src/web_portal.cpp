@@ -5,6 +5,7 @@
 #include <WebServer.h>
 
 #include "api_answers.h"
+#include "firmware_slots.h"
 
 namespace {
 
@@ -17,6 +18,8 @@ extern const uint8_t kPageStart[] asm("_binary_src_web_index_html_start");
 extern const uint8_t kPageEnd[] asm("_binary_src_web_index_html_end");
 extern const uint8_t kStyleStart[] asm("_binary_src_web_style_css_start");
 extern const uint8_t kStyleEnd[] asm("_binary_src_web_style_css_end");
+extern const uint8_t kThemeScriptStart[] asm("_binary_src_web_theme_js_start");
+extern const uint8_t kThemeScriptEnd[] asm("_binary_src_web_theme_js_end");
 extern const uint8_t kPageScriptStart[] asm("_binary_src_web_page_js_start");
 extern const uint8_t kPageScriptEnd[] asm("_binary_src_web_page_js_end");
 extern const uint8_t kApiScriptStart[] asm("_binary_src_web_api_js_start");
@@ -51,6 +54,8 @@ extern const uint8_t kIcon512Start[] asm("_binary_src_web_icon_512_png_start");
 extern const uint8_t kIcon512End[] asm("_binary_src_web_icon_512_png_end");
 
 WebServer server(kHttpPort);
+constexpr const char* kAnotherFirmwareSetToBoot = "another firmware is set to boot, the device is restarting";
+
 PortalHooks portalHooks;
 std::string firmwareError;
 // This request wrote a good image.
@@ -74,6 +79,7 @@ struct EmbeddedFile {
 const EmbeddedFile kEmbeddedFiles[] = {
   {"/", "text/html", kPageStart, kPageEnd},
   {"/style.css", "text/css", kStyleStart, kStyleEnd},
+  {"/theme.js", "text/javascript", kThemeScriptStart, kThemeScriptEnd},
   {"/page.js", "text/javascript", kPageScriptStart, kPageScriptEnd},
   {"/api.js", "text/javascript", kApiScriptStart, kApiScriptEnd},
   {"/status.js", "text/javascript", kStatusScriptStart, kStatusScriptEnd},
@@ -133,7 +139,12 @@ bool isMultipartRequest() { return server.header("Content-Type").startsWith("mul
 void startFirmware() {
   // The next OTA slot is now the boot image: writing it again would erase what was just installed.
   if (firmwareInstalled) {
-    firmwareError = "a new firmware is already installed, the device is restarting";
+    firmwareError = kAnotherFirmwareSetToBoot;
+    return;
+  }
+  // The other slot holds the last good firmware, the only one to go back to.
+  if (isFirmwareOnTrial()) {
+    firmwareError = "the running firmware is on trial for up to 5 minutes, upload once it is kept or go back first";
     return;
   }
   firmwareError.clear();
@@ -146,6 +157,8 @@ void startFirmware() {
 }
 
 void writeFirmware(HTTPUpload& upload) {
+  // The whole upload runs inside one loop pass.
+  portalHooks.loopStillRunning();
   if (!firmwareError.empty()) return;
   if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) firmwareError = Update.errorString();
 }
@@ -195,6 +208,24 @@ void finishFirmware() {
   sendJson(200, firmwareAcceptedBody());
 }
 
+void bootPreviousFirmwareNow() {
+  if (firmwareInstalled) {
+    sendJson(409, errorBody(kAnotherFirmwareSetToBoot));
+    return;
+  }
+  // A cut-off upload still holds the previous firmware's slot open.
+  if (Update.isRunning()) Update.abort();
+  const std::string error = bootPreviousFirmware();
+  if (!error.empty()) {
+    sendJson(409, errorBody(error));
+    return;
+  }
+  // Same as after an upload: the slot now set to boot must not be written again.
+  firmwareInstalled = true;
+  portalHooks.firmwareInstalled();
+  sendJson(200, restartingBody());
+}
+
 // Phones and laptops probe a known URL when they join the recovery network. Sending every
 // unknown page to the portal makes them open it on their own.
 void serveUnknownPath() {
@@ -224,6 +255,7 @@ void beginPortal(const PortalHooks& hooks) {
   server.on("/api/mqtt/test", HTTP_POST, testMqtt);
   server.on("/api/board", HTTP_GET, serveBoard);
   server.on("/api/firmware", HTTP_POST, finishFirmware, receiveFirmwareChunk);
+  server.on("/api/firmware/previous", HTTP_POST, bootPreviousFirmwareNow);
   server.onNotFound(serveUnknownPath);
   server.begin();
 }

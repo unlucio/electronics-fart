@@ -94,6 +94,12 @@ std::string firmwareAcceptedBody() {
   return serialized(document);
 }
 
+std::string restartingBody() {
+  JsonDocument document;
+  document["restarting"] = true;
+  return serialized(document);
+}
+
 std::string mqttTestPassedBody() {
   JsonDocument document;
   document["connected"] = true;

@@ -37,6 +37,7 @@ async function start() {
   fillModes(byId('controlMode'));
   fillModes(byId('mode'));
   wireTabs();
+  wireThemeButton();
   byId('connectButton').onclick = connectWifi;
   byId('changeWifiButton').onclick = changeWifi;
   byId('changePrinterButton').onclick = changePrinter;
@@ -73,6 +74,7 @@ async function start() {
   byId('downloadButton').onclick = downloadSettings;
   byId('restoreButton').onclick = restoreSettings;
   byId('firmwareButton').onclick = uploadFirmware;
+  byId('previousFirmwareButton').onclick = goBackToPreviousFirmware;
   // Settings first: the printer summary needs the saved address.
   await loadSettings();
   await refreshStatusForever();

@@ -96,12 +96,18 @@ bool readStatus(const PrinterTarget& target, const PrinterCatalog& catalog) {
     recordFailure(target, "unexpected moonraker answer");
     return false;
   }
+  // A false return makes the next poll read the catalog again, once Klipper is back.
+  if (status->klipperState != kKlipperReady) {
+    recordFailure(target, klipperNotReadyError(status->klipperState));
+    return false;
+  }
   recordSuccess(target, {status->activeHeaterNames, watchedReadings(target, *status)}, catalog);
   return true;
 }
 
 // What the poller remembers between polls, for the target it was read for. The catalog is read
-// again after any failure, since a Klipper restart can change it, and when the target changes: a
+// again after any failure, including Klipper leaving its ready state (emergency stop, restart,
+// error), since it can then change, and when the target changes: a
 // sensor picked on the page from a fresh read may be newer than the cached catalog. The name is
 // read again only when the printer changes, or once its refresh time has passed.
 struct PollState {

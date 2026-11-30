@@ -51,6 +51,7 @@ CatalogAnswer readPrinterCatalog(const std::string& host, uint16_t port) {
   if (!answer.body) return {std::nullopt, answer.error};
   const std::optional<PrinterCatalog> catalog = parsePrinterCatalog(*answer.body);
   if (!catalog) return {std::nullopt, "unexpected moonraker answer"};
+  if (catalog->klipperState != kKlipperReady) return {std::nullopt, klipperNotReadyError(catalog->klipperState)};
   return {catalog, ""};
 }
 

@@ -110,12 +110,31 @@ device. The SuperMini's red LED is the power light: it is always on.
 | Blue    | fast blink | a phone or laptop is on the recovery network |
 | Green   | solid      | on the home WiFi                             |
 
+"Dark mode" at the top of the page switches the colors. It starts as the system's choice, and
+each browser keeps its own.
+
 The page has a web app manifest, so a phone or computer can keep it on the home screen. Browsers
 offer a full app install only on `https`, so over the device's plain `http` it may be a
 shortcut that opens in the browser.
 
 "Find networks" lists the WiFi networks in range. From the recovery network the search can
 drop the phone for a moment; the page then shows "Search failed", and a second try works.
+
+## Firmware update and going back
+
+The device keeps two firmwares: the running one and the previous one. A new firmware runs on
+trial. It is kept once it has run for 60 s and read the printer with Klipper ready (with no
+printer set, 60 s is enough). Until then, any restart boots the previous firmware: a crash, a
+hang, a power cut. After 5 minutes without a printer read, the device goes back by itself.
+During the trial, a firmware upload and a settings change that restarts the device are refused.
+
+A loop that stops for 60 s (the page and the upload run there) restarts the device, so a hang
+during the trial also goes back.
+
+Firmware, "Go back to previous firmware" boots the previous one on demand. It is refused when
+there is none, or when the previous one failed its own trial. During a trial it drops the new
+firmware and boots the previous one as it was. Otherwise the previous one runs its own trial,
+with the firmware you left as the one to go back to.
 
 ## Backup
 
@@ -259,7 +278,7 @@ No login: anyone on the network can read and change it.
 | `printer.name`            | name set in Fluidd, else Mainsail, read every minute; `null` when none; the last one read stays while `connected` is false |
 | `printer.connected`       | a good reading arrived in the last 30 s                               |
 | `printer.last_read_age_s` | seconds since the last good reading, `null` before the first one      |
-| `printer.error`           | last problem reading Moonraker, empty when fine                       |
+| `printer.error`           | last problem reading Moonraker, empty when fine; `klipper not ready: shutdown` after an emergency stop |
 | `printer.sensors`         | the watched sensors; `celsius` is `null` when there is no reading     |
 | `printer.available_sensors` | every sensor and driver monitor the printer has                     |
 | `wifi.station.rssi`       | signal in dBm: live while connected, else what the last try heard; `null` when it heard nothing |
@@ -443,7 +462,8 @@ out, the saved one stays.
 | `fans[].pwm_pin`, `tach_pin` | one of the fan pins of `GET /api/board`, not 8 with `board_led` `blue` |
 | `board_led`               | `rgb` (GPIO10, default), `blue` (GPIO8, then no fan pin on GPIO8) or `none` |
 
-Answer `200` `{"saved":true,"restarting":false}`, `400` `{"error":"..."}`, or `500`
+Answer `200` `{"saved":true,"restarting":false}`, `400` `{"error":"..."}`, `409`
+`{"error":"..."}` for a restarting change while a new firmware is on trial, or `500`
 `{"error":"could not save the settings"}`.
 A change to the WiFi (name, password, static IP), hostname, recovery WiFi, fans or board LED restarts the device (`"restarting":true`).
 A change to the saved mode or manual speed also applies right away.
@@ -457,6 +477,16 @@ curl -F "firmware=@.pio/build/esp32c3/firmware.bin" http://electronics-fart.loca
 ```
 
 Answer `200` `{"updated":true,"restarting":true}`, or `400` `{"error":"..."}`.
+
+### POST /api/firmware/previous
+
+Boots the previous firmware (see Firmware update and going back). No body.
+
+```sh
+curl -X POST http://electronics-fart.local/api/firmware/previous
+```
+
+Answer `200` `{"restarting":true}`, or `409` `{"error":"..."}`.
 
 ## Board config
 

@@ -29,6 +29,8 @@ SensorReading readSensor(JsonObjectConst status, const std::string& sensorName) 
 
 std::string textOrEmpty(JsonVariantConst field) { return field.is<const char*>() ? field.as<const char*>() : ""; }
 
+std::string klipperState(JsonObjectConst status) { return textOrEmpty(status["webhooks"]["state"]); }
+
 }  // namespace
 
 std::optional<PrinterCatalog> parsePrinterCatalog(const std::string& responseBody) {
@@ -37,10 +39,14 @@ std::optional<PrinterCatalog> parsePrinterCatalog(const std::string& responseBod
   const auto status = queryStatus(document);
   if (!status) return std::nullopt;
 
+  PrinterCatalog catalog;
+  catalog.klipperState = klipperState(*status);
+  // Klipper in error or startup may not have its heaters object yet.
+  if (catalog.klipperState != kKlipperReady) return catalog;
+
   JsonObjectConst heaters = (*status)["heaters"];
   if (heaters.isNull()) return std::nullopt;
 
-  PrinterCatalog catalog;
   appendNames(catalog.heaterNames, heaters["available_heaters"]);
   appendNames(catalog.sensorNames, heaters["available_sensors"]);
   appendNames(catalog.sensorNames, heaters["available_monitors"]);
@@ -56,11 +62,16 @@ std::optional<PrinterStatus> parsePrinterStatus(const std::string& responseBody,
   if (!status) return std::nullopt;
 
   PrinterStatus printerStatus;
+  printerStatus.klipperState = klipperState(*status);
   for (const std::string& heaterName : heaterNames) {
     if (isHeaterActive(*status, heaterName)) printerStatus.activeHeaterNames.push_back(heaterName);
   }
   for (const std::string& sensorName : sensorNames) printerStatus.sensors.push_back(readSensor(*status, sensorName));
   return printerStatus;
+}
+
+std::string klipperNotReadyError(const std::string& klipperState) {
+  return "klipper not ready: " + (klipperState.empty() ? std::string("unknown") : klipperState);
 }
 
 std::optional<std::string> parseDatabaseText(const std::string& responseBody) {

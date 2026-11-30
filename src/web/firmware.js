@@ -49,7 +49,7 @@ async function waitForRestart(installedAt) {
 }
 
 function showRestartResult(status) {
-  if (!status) return showFirmwareMessage('Installed, but the device is not back after a minute. Reload the page to check.', true);
+  if (!status) return showFirmwareMessage('The device is not back after a minute. Reload the page to check.', true);
   showFirmwareMessage('Restart done, running firmware ' + status.firmware + '.', false);
 }
 
@@ -66,6 +66,21 @@ async function uploadFirmware() {
     showFirmwareMessage('Update failed: ' + error.message, true);
   } finally {
     byId('firmwareButton').disabled = false;
+  }
+}
+
+// Also for a new firmware that runs but misbehaves: one that crashes or hangs goes back by itself.
+async function goBackToPreviousFirmware() {
+  if (!confirm('Go back to the previous firmware? The device restarts.')) return;
+  byId('previousFirmwareButton').disabled = true;
+  try {
+    await sendJson('/api/firmware/previous', {});
+    showFirmwareMessage('Going back, restarting...', false);
+    showRestartResult(await waitForRestart(Date.now()));
+  } catch (error) {
+    showFirmwareMessage('Could not go back: ' + error.message, true);
+  } finally {
+    byId('previousFirmwareButton').disabled = false;
   }
 }
 

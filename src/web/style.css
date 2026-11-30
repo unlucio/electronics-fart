@@ -1,5 +1,7 @@
-/* White, black and sage. Every text pair is WCAG AA or better; field borders are 3:1. */
+/* White, black and sage, light or dark. Every text pair is WCAG AA or better; field borders are
+   3:1. */
 :root {
+  color-scheme: light;
   --paper: #f4f6f1;
   --surface: #ffffff;
   --ink: #111111;
@@ -11,9 +13,26 @@
   --line: #d7e0cf;
   --field-line: #7d9470;
   --error: #a8321e;
+  --bar: #111111;
+  --bar-ink: #ffffff;
+  --bar-hover: #2a2a2a;
+  --on-sage: #111111;
   --radius: 10px;
   --space: 8px;
   --page-width: 640px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #141712;
+  --surface: #1d211b;
+  --ink: #eef1ea;
+  --muted: #a7b19f;
+  --sage-soft: #2d3729;
+  --sage-deep: #c3d3b3;
+  --line: #343b30;
+  --error: #ff8f78;
+  --bar: #262c23;
+  --bar-hover: #353d31;
 }
 * {
   box-sizing: border-box;
@@ -31,13 +50,20 @@ body {
   color: var(--ink);
 }
 header {
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--bar);
+  color: var(--bar-ink);
   padding: calc(var(--space) * 2);
 }
-header h1 {
+header .bar {
+  display: flex;
+  gap: var(--space);
+  align-items: center;
+  justify-content: space-between;
   margin: 0 auto;
   max-width: var(--page-width);
+}
+header h1 {
+  margin: 0;
   font-size: 1.3em;
   font-weight: 600;
 }
@@ -150,7 +176,7 @@ button {
   padding: 8px 16px;
   font: inherit;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--on-sage);
   background: var(--sage);
   border: 1px solid var(--ink);
   border-radius: 6px;
@@ -160,6 +186,7 @@ button:hover {
   background: var(--sage-light);
 }
 button.secondary {
+  color: var(--ink);
   background: var(--surface);
 }
 button.secondary:hover {
@@ -222,6 +249,7 @@ td.action button {
   margin-top: 6px;
   text-align: left;
   font-weight: 400;
+  color: var(--ink);
   background: var(--surface);
   border-color: var(--line);
 }
@@ -232,6 +260,24 @@ td.action button {
 .found-detail {
   margin-left: auto;
   color: var(--muted);
+}
+#themeButton {
+  margin-top: 0;
+  padding: 4px 12px;
+  font-weight: 500;
+  color: var(--bar-ink);
+  background: transparent;
+  border-color: var(--bar-ink);
+}
+#themeButton:hover {
+  background: var(--bar-hover);
+}
+#themeButton[aria-pressed='true'] {
+  color: var(--on-sage);
+  background: var(--sage);
+}
+header :focus-visible {
+  outline-color: var(--bar-ink);
 }
 .tabs {
   display: none;
@@ -245,7 +291,7 @@ td.action button {
     top: 0;
     z-index: 1;
     padding: 0 var(--space) var(--space);
-    background: var(--ink);
+    background: var(--bar);
   }
   .tabs button {
     flex: 1;
@@ -253,19 +299,19 @@ td.action button {
     margin: 0;
     padding: 8px 2px;
     font-size: 15px;
-    color: var(--surface);
+    color: var(--bar-ink);
     background: transparent;
     border-color: transparent;
   }
   .tabs button:hover {
-    background: #2a2a2a;
+    background: var(--bar-hover);
   }
   .tabs button[aria-pressed='true'] {
-    color: var(--ink);
+    color: var(--on-sage);
     background: var(--sage);
   }
   .tabs :focus-visible {
-    outline-color: var(--surface);
+    outline-color: var(--bar-ink);
   }
   main section:not(.current) {
     display: none;
