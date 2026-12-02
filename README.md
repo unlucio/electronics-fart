@@ -20,6 +20,50 @@ or Mainsail). It cannot move, heat or configure the printer.
 It publishes its state as a JSON API, for a Klipper plugin or anything else, and over MQTT for
 Home Assistant.
 
+![Two Noctua fans cooling the electronics of a Snapmaker U1](assets/u1-install-full-view.jpeg)
+
+The page, served by the device:
+
+![The device's web page](assets/web-ui.png)
+
+## Example build: Snapmaker U1
+
+Two Noctua fans on
+[3D printed mounts](https://makerworld.com/en/models/2793795-snapmaker-u1-improved-psu-and-motherboard-cooling),
+over the main board and the PSU, both on one fan output.
+
+### Parts
+
+| Part                                                                                   | Qty | Used for                                                           |
+| -------------------------------------------------------------------------------------- | --- | ------------------------------------------------------------------ |
+| [ESP32-C3 SuperMini (HW-466AB)](https://www.aliexpress.com/item/1005010679041264.html) | 1   | runs the firmware. Set Board LED to "Blue on GPIO8"                |
+| [LM2596S-ADJ buck module](https://www.aliexpress.com/item/1005001678517347.html)       | 1   | 24 V from the printer to 12 V for the fans. Set it to 12 V first   |
+| [Mini-360 buck module (MP2307)](https://www.aliexpress.com/item/1005006366265832.html) | 1   | 12 V to 5 V for the ESP32 5V pin. Set it to 5 V first. 23 V max in |
+| Noctua 12 V 4-pin PWM fan                                                              | 2   | cooling                                                            |
+| 4-pin PWM Y splitter                                                                   | 1   | both fans on one output, one tach wire                             |
+| Perfboard and female header                                                            | 1   | socket for the ESP32                                               |
+
+<p>
+  <img src="assets/bom-esp32-c3-supermini-front.png" width="24%" alt="ESP32-C3 SuperMini, front">
+  <img src="assets/bom-esp32-c3-supermini-back.png" width="24%" alt="ESP32-C3 SuperMini, back">
+  <img src="assets/bom-lm2596-buck-12v.png" width="24%" alt="LM2596S-ADJ buck module">
+  <img src="assets/bom-mini360-buck-5v.png" width="24%" alt="Mini-360 buck module">
+</p>
+
+### Putting it together
+
+- Printer 24 V to the LM2596S input.
+- LM2596S output (12 V) to the fans and to the Mini-360 input.
+- Mini-360 output (5 V) to the ESP32 5V pin.
+- Fan PWM to GPIO3, fan tach to GPIO4 (the default).
+- The controller sits on the right cover, next to the PSU:
+
+![The controller: LM2596, Mini-360 and the ESP32-C3 on its socket](assets/u1-install-controller.jpeg)
+
+- The fan cable and the Y splitter run under the Z screw, from one cover to the other:
+
+![Fan cable under the Z screw](assets/u1-install-fan-cable-routing.jpeg)
+
 ## Wiring
 
 Each fan output needs its own PWM pin; the tach pin is optional. One output can drive two fans
